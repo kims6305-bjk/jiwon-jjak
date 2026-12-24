@@ -21,6 +21,10 @@ UA = 'Mozilla/5.0 (compatible; Jiwonjjak; personal job search; +https://github.c
 LIMIT = 12 * 1024 * 1024
 # 약관이 사이트에서 얻은 정보의 복제를 막는 곳. 목록과 링크만 보여주고 공고 전문은 AI에 넣지 않는다(2026-12-24 확인)
 LIST_ONLY = {'careers.mobis.com', 'www.hanwhain.com'}
+# 이용자가 링크를 줘도 읽지 않는 곳. 취업 포털과 커뮤니티는 약관이나 로그인 때문에 붙여넣기로 받는다
+CLOSED = re.compile(r'(?:^|\.)(?:saramin\.co\.kr|jobkorea\.co\.kr|albamon\.com|alba\.co\.kr|incruit\.com|catch\.co\.kr|wanted\.co\.kr|jumpit\.co\.kr|rallit\.com|'
+                    r'rememberapp\.co\.kr|rocketpunch\.com|jobplanet\.co\.kr|teamblind\.com|linkedin\.com|indeed\.com|naver\.com|daum\.net|jasoseol\.com|linkareer\.com|ninehire\.site)$')
+OPEN = {'recruit.navercorp.com'}
 GAP = 0.4  # 같은 사이트에 다시 요청하기까지 쉬는 시간(초)
 
 
@@ -141,9 +145,12 @@ class Web:
     def list_only(self, url):
         """공고 전문을 AI에 넣지 않는 곳인가. 확인하지 못하면 넣지 않는다."""
         parts = urlsplit(url)
-        if parts.hostname in LIST_ONLY:
+        host = (parts.hostname or '').lower()
+        if host in LIST_ONLY or host not in OPEN and CLOSED.search(host):
             return True
         root = '{}://{}'.format(parts.scheme, parts.netloc)
+        if root in self.reference:
+            return True
         if root not in self.rules:
             try:
                 self.get(url)
@@ -697,6 +704,46 @@ def posting_of(web, item):
         raw = (next_data(page).get('jobPosting') or {}).get('content')
         return text_of(raw, True), _pictures(raw)
     return trim(text_of(page, True), item['title']), _pictures(page) if '/app/jobnotice/view' in url else []
+
+
+def link_row(web, url):
+    """이용자가 준 공고 주소를 목록의 공고와 같은 모양으로 바꾼다. 못 읽으면 빈칸으로 둔다."""
+    parts = urlsplit(url)
+    if parts.scheme not in ('http', 'https') or not public_host(parts.hostname or ''):
+        raise SourceError('열 수 있는 인터넷 주소가 아니다')
+    if any(parts.hostname == urlsplit(u).hostname for u in SHORTCUTS.values()):
+        web.reference.add('{}://{}'.format(parts.scheme, parts.netloc))
+    if web.list_only(url):
+        return row('', '', url)
+    try:
+        page = web.get(url)
+    except SourceError:
+        return row('', '', url)
+    if 'ninehire' in page:  # 자기 도메인으로 쓰는 나인하이어. 약관이 크롤링을 금지한다
+        web.reference.add('{}://{}'.format(parts.scheme, parts.netloc))
+        return row('', '', url)
+    found = {}
+    for raw in re.findall(r'(?is)<script[^>]+application/ld\+json[^>]*>(.*?)</script>', page):
+        try:
+            data = json.loads(raw, strict=False)
+        except ValueError:
+            continue
+        data = data.get('@graph', data) if isinstance(data, dict) else data
+        found = next((x for x in (data if isinstance(data, list) else [data]) if isinstance(x, dict) and x.get('@type') == 'JobPosting'), found)
+    title = re.search(r'(?is)<title[^>]*>(.*?)</title>', page)
+    owner = found.get('hiringOrganization')
+    out = row(owner.get('name') if isinstance(owner, dict) else owner, found.get('title') or text_of(title[1] if title else '')[:80], url,
+              end=found.get('validThrough'), body=text_of(html.unescape(str(found.get('description') or '')), True))
+    text = text_of(page, True)
+    out['top'] = top_of(text)
+    out['page'] = text[:12000] if '#' not in url and len(text) >= 300 and len(re.findall(r'채용|모집|지원|경력|신입|자격|업무|우대', text)) >= 5 else ''
+    return out
+
+
+def top_of(text):
+    """본문 바로 위. 회사명, 제목, 접수 기간이 여기 있는 경우가 많다."""
+    body = trim(text, '')
+    return text[:max(0, text.find(body))][-700:].strip() if body else ''
 
 
 def _pictures(raw):

@@ -5,27 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>지원 조건</title>
 <style>
-:root{color-scheme:light dark;--bg:var(--color-background-primary,light-dark(#fff,#1f1f1e));--fg:var(--color-text-primary,light-dark(#1a1a19,#f5f4ef));
---sub:var(--color-text-secondary,light-dark(#5c5b57,#b8b6ae));--line:var(--color-border-primary,light-dark(#8c8a83,#87847c));--bad:var(--color-text-danger,light-dark(#a32020,#ff9d94))}
-*{box-sizing:border-box}
-html{background:var(--bg)}
-body{margin:0;padding:16px;word-break:keep-all;overflow-wrap:anywhere;color:var(--fg);font:15px/1.5 var(--font-sans,system-ui,"Malgun Gothic",sans-serif)}
-h1{font-size:17px;margin:0 0 2px}
-p{margin:0 0 12px;color:var(--sub);font-size:13px}
-fieldset{border:0;margin:0 0 14px;padding:0;min-width:0}
-legend,.name{font-weight:600;padding:0;margin:0 0 6px;display:block}
-.opts{display:flex;flex-wrap:wrap;gap:6px}
-.opts label,.one{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
-.pair{display:flex;flex-wrap:wrap;align-items:end;gap:12px}
-.pair>div{flex:1 1 130px}
-input[type=text],input[type=number]{width:100%;font:inherit;color:inherit;background:transparent;border:1px solid var(--line);border-radius:8px;padding:8px 10px}
-input[type=radio],input[type=checkbox]{margin:0;accent-color:currentColor}
-:focus-visible{outline:2px solid currentColor;outline-offset:2px}
-button{font:inherit;font-weight:600;border:0;border-radius:8px;padding:10px 18px;background:var(--fg);color:var(--bg);cursor:pointer}
-button:disabled{opacity:.5;cursor:default}
-#note{margin:10px 0 0;color:var(--fg)}
-#note.bad{color:var(--bad)}
-[hidden]{display:none!important}
+/*CSS*/
 </style>
 </head>
 <body>
@@ -38,13 +18,8 @@ button:disabled{opacity:.5;cursor:default}
 <div id="note" role="status" aria-live="polite">준비 중…</div>
 <script>
 const SCHEMA = /*SCHEMA*/{};
-const $ = id => document.getElementById(id), waiting = new Map();
-let nextId = 1, saved = false;
-const post = m => parent.postMessage({jsonrpc: '2.0', ...m}, '*');
-const ask = (method, params) => new Promise((ok, no) => { const id = nextId++; waiting.set(id, [ok, no]); post({id, method, params}); });
-const note = (text, bad) => { $('note').textContent = text; $('note').className = bad ? 'bad' : ''; };
-const textOf = r => ((r && r.content) || []).map(c => c.text || '').join('\n');
-const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+let saved = false;
+/*BRIDGE*/
 
 function draw() {
   let pair = null;
@@ -138,12 +113,6 @@ $('save').addEventListener('click', async () => {
   } catch { $('note').append(el('br', {}), '채팅에 "저장했어"라고 말하면 다음으로 넘어가요.'); }
 });
 
-function theme(c) {
-  if (!c) return;
-  if (c.theme) document.documentElement.style.colorScheme = c.theme;
-  for (const [k, v] of Object.entries((c.styles && c.styles.variables) || {})) if (v) document.documentElement.style.setProperty(k, v);
-}
-
 function result(r) {
   if (saved) return;
   const text = textOf(r), now = /^현재값: (.*)$/m.exec(text);
@@ -153,25 +122,8 @@ function result(r) {
   note(r.isError ? text : '', r.isError);
 }
 
-addEventListener('message', e => {
-  const m = e.data;
-  if (e.source !== parent || !m || m.jsonrpc !== '2.0') return;
-  if (!m.method) {
-    const w = waiting.get(m.id);
-    waiting.delete(m.id);
-    if (w) m.error ? w[1](new Error(m.error.message)) : w[0](m.result);
-  } else if (m.method === 'ui/notifications/tool-result') result(m.params);
-  else if (m.method === 'ui/notifications/host-context-changed') theme(m.params);
-  else if (m.method === 'ui/notifications/tool-cancelled') note('취소됐어요.');
-  else if (m.id !== undefined) post(m.method === 'ping' || m.method === 'ui/resource-teardown' ? {id: m.id, result: {}} : {id: m.id, error: {code: -32601, message: 'not supported'}});
-});
-
 draw();
-ask('ui/initialize', {protocolVersion: '2026-01-26', appInfo: {name: 'jiwon-jjak', version: '1'}, clientInfo: {name: 'jiwon-jjak', version: '1'}, appCapabilities: {availableDisplayModes: ['inline']}, capabilities: {}}).then(r => {
-  theme(r && r.hostContext);
-  post({method: 'ui/notifications/initialized', params: {}});
-  new ResizeObserver(() => post({method: 'ui/notifications/size-changed', params: {width: document.documentElement.scrollWidth, height: Math.ceil(document.body.getBoundingClientRect().height)}})).observe(document.body);
-}).catch(() => note('카드를 열지 못했어요. 채팅으로 조건을 말해 주세요.', true));
+connect();
 </script>
 </body>
 </html>

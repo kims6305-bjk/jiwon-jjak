@@ -105,7 +105,7 @@ def test_whole_flow(tmp_path):
     async def run():
         async with Client(server(tmp_path)) as c:
             names = {t.name for t in (await c.list_tools()).tools}
-            assert names == {'start', 'set_conditions', 'import_documents', 'profile', 'search_jobs', 'add_job', 'company', 'check_draft', 'export', 'delete'}
+            assert names == {'start', 'set_conditions', 'import_documents', 'profile', 'search_jobs', 'add_job', 'company', 'check_draft', 'answers', 'export', 'delete'}
             hints = {t.name: t.annotations for t in (await c.list_tools()).tools}
             assert [n for n, h in hints.items() if h.destructive_hint] == ['delete']  # 나머지는 항상 허용해도 지워지지 않는다
             assert '항상 허용' in await call(c, 'start')

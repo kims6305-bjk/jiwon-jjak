@@ -78,6 +78,51 @@ window.show = (html, result, theme) => {
   assert(await f.locator('body').evaluate(b => b.scrollWidth <= innerWidth), '가로로 넘침');
   await open('light', { conditions: { kind: '신입', role: '마케팅' } }); await has('저장함: 신입');  // AI가 바로 저장하면 결과만 보인다
   assert(!(await f.locator('#form').isVisible()));
+
+  // ---------- 문항 카드 ----------
+  const call = async (name, args) => { const r = await s.ask('tools/call', { name, arguments: args }); assert(!r.isError, JSON.stringify(r)); return r; };
+  const form = (await s.ask('tools/list', {})).tools.find(t => t.name === 'answers');
+  const html2 = (await s.ask('resources/read', { uri: form._meta.ui.resourceUri })).contents[0].text;
+  const show = async theme => { const r = await call('answers', { job_id: 'J1' }); await page.evaluate(([h, r, t]) => window.show(h, r, t), [html2, r, theme]); await f.locator('#form').waitFor(); };
+  await page.evaluate(() => { window.refuse = false; });
+  await page.setViewportSize({ width: 640, height: 900 });
+  await call('profile', { action: 'save', cards: [{ title: '묶음 메뉴', actions: '사장님과 묶음 메뉴를 만들었다', result: '하루 평균 23잔 판매', share: '같이', scene: '비 오는 날 손님이 줄었다' }] });
+  await call('profile', { action: 'confirm', ids: ['E1'], user_reply: '맞아요' });
+  await call('add_job', { company: '가온식품', title: '마케팅 신입 </script><b>', posting: '마케팅 신입', questions: [{ prompt: '성과를 낸 경험을 써 주세요. (300자)' }, { prompt: '지원 동기를 써 주세요.\n최대 100byte' }, { prompt: '자유롭게 써 주세요.' }] });
+  const box = n => f.getByRole('textbox', { name: new RegExp('^' + n + '\\.') }), section = n => f.locator('section').nth(n - 1);
+  const message = () => page.evaluate(() => window.log.filter(m => m.method === 'ui/message').at(-1)?.params.content[0].text);
+  await show('light'); await shot('5_문항_빈칸');
+  assert(await f.getByRole('button', { name: '1번 저장' }).isDisabled());
+  await f.locator('#go').click(); await has('채팅으로 보냈어요');
+  assert.equal(await message(), '가온식품 자소서(J1)를 이 문항으로 써 주세요.');
+
+  const first = '사장님과 함께 묶음 메뉴를 만들어 하루 평균 23잔을 팔았습니다.';
+  await call('check_draft', { job_id: 'J1', paragraphs: [{ question: 1, n: 1, text: first, cards: ['E1'] }, { question: 1, n: 2, text: '비 오는 날 손님이 줄어 따뜻한 음료끼리 묶었습니다.', cards: ['E1'] }] });
+  await show('light');
+  assert.equal(await box(1).inputValue(), first + '\n비 오는 날 손님이 줄어 따뜻한 음료끼리 묶었습니다.');
+  assert((await section(1).innerText()).includes('필수 검사 통과'));
+  await box(1).fill(first + '\n\n매출은 50% 늘었습니다.');                    // 카드에 없는 숫자
+  await f.getByRole('button', { name: '1번 저장' }).click(); await has('1번을 저장했어요');
+  assert((await section(1).innerText()).includes('경험 카드나 회사 자료에 없는 숫자 "50%"'));
+  const now = () => JSON.parse(fs.readFileSync(path.join(home, 'data.json'), 'utf8')).jobs.J1.drafts;
+  assert.deepEqual(now()['1'].map(p => p.cards), [['E1'], ['E1']]);
+  await box(2).fill('가'.repeat(49) + 'ab'); assert((await section(2).innerText()).includes('100 / 100바이트'));
+  await box(2).fill('가'.repeat(49) + 'ab😀'); assert((await section(2).innerText()).includes('102 / 100바이트 · 2 초과'));
+  await box(3).fill('직접 쓴 <b>글</b>입니다. 120명을 만났습니다.');
+  await shot('6_문항_초과');
+  await f.getByRole('button', { name: '3번 복사' }).click(); await has('3번을 복사했어요');
+  await page.evaluate(() => { const t = document.createElement('textarea'); t.id = 'paste'; document.body.append(t); t.focus(); });
+  await page.keyboard.press(process.platform === 'darwin' ? 'Meta+V' : 'Control+V');
+  assert.equal(await page.locator('#paste').inputValue(), '직접 쓴 <b>글</b>입니다. 120명을 만났습니다.'); await page.evaluate(() => document.getElementById('paste').remove());
+  await f.locator('#go').click(); await has('채팅으로 보냈어요');                 // 저장 안 한 칸은 저장하고 보낸다
+  assert((await message()).includes('2, 3번을 고쳤어요')); assert.equal(now()['3'][0].text, '직접 쓴 <b>글</b>입니다. 120명을 만났습니다.');
+  assert((await section(3).innerText()).includes('근거 확인 전'));
+  await box(1).fill('카드에서 고치는 중');                                       // 그사이 AI가 바꾼 글을 덮어쓰지 않는다
+  await call('check_draft', { job_id: 'J1', replace_questions: [1], paragraphs: [{ question: 1, n: 1, text: first, cards: ['E1'] }] });
+  await f.getByRole('button', { name: '1번 저장' }).click(); await has('그사이 글이 바뀌었어요');
+  assert.equal(await box(1).inputValue(), '카드에서 고치는 중'); assert.equal(now()['1'][0].text, first);
+  await page.setViewportSize({ width: 340, height: 900 }); await show('dark'); await shot('7_문항_좁고어두운화면');
+  assert(await f.locator('body').evaluate(b => b.scrollWidth <= innerWidth), '가로로 넘침');
   assert.deepEqual(errors, []);
   await browser.close(); s.stop(); fs.rmSync(home, { recursive: true });
   console.log('카드 시험 통과');

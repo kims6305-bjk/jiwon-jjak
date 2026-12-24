@@ -97,8 +97,8 @@ curl -fsSL https://raw.githubusercontent.com/kims6305-bjk/jiwon-jjak/main/src/ji
 1. **Criteria:** entry-level or experienced, role, years, region, company size, listed or not.
 2. **Files (optional):** put a résumé in the `지원서짝꿍/내 파일` folder. Word, Excel, PDF and Hangul (HWP, HWPX) work.
 3. **Experience cards:** say what was yours, what got stuck and what you decided. Specific answers make better letters.
-4. **Pick an opening** from the list, or paste one you found.
-5. **Paste the questions.** Copy them from the application site exactly as shown, including the length limits. After research, drafting, checking and scoring, a Word file is saved in `지원서짝꿍/완성본`. You submit it yourself.
+4. **Pick an opening** from the list, or give the link or text of one you found.
+5. **Paste the questions.** Copy them from the application site exactly as shown, including the length limits. Each question gets its own box with a live character count, an edit field and a copy button. After research, drafting, checking and scoring, a Word file is saved in `지원서짝꿍/완성본`. You submit it yourself.
 
 ## Keys (optional)
 
@@ -122,7 +122,7 @@ SARAMIN_ACCESS_KEY=
 - It stops when `robots.txt` disallows access or a site refuses. It never bypasses logins or blocks.
 - Sites whose terms ban crawling (companies on Ninehire) are not read; you get the address only.
 - Where a site limits AI use to references (`Content-Signal: use=reference`) or its terms restrict copying, only **the listing and link** are used. You paste the full posting yourself.
-- Naver Cafe, LinkedIn, Blind, JobPlanet, and the JobKorea and Saramin web pages are never read.
+- Naver Cafe, LinkedIn, Blind, JobPlanet, and job boards such as JobKorea and Saramin are never read. If you give such a link, it asks you to paste the posting.
 
 Terms change. Site operators who want to be removed can open an [issue](https://github.com/kims6305-bjk/jiwon-jjak/issues).
 

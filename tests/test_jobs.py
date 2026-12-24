@@ -330,3 +330,29 @@ def test_no_ninehire():
     assert sources.system_for('x.ninehire.site') is None
     assert not [n for n in jobs.plan([{'company': '가', 'host': 'x.ninehire.site', 'kind': 'ninehire'}]) if n[0].startswith('관심')]
     assert 'ninehire' not in str(sources.AFFILIATES) and len(sources.site_sources()) == 88
+
+
+def test_link_row(monkeypatch):
+    """이용자가 준 링크. 공고 표시(JobPosting)를 읽고, 막힌 곳과 내부 주소는 열지 않는다."""
+    job = {'@type': 'JobPosting', 'title': '회계 담당', 'hiringOrganization': {'name': '가온식품'}, 'validThrough': '2027-01-31', 'description': '<p>주요업무</p><p>월 결산</p>'}
+    pages = {'https://a.com/robots.txt': '', 'https://a.com/1': '<title>채용</title><script type="application/ld+json">{"@graph":[%s]}</script>' % json.dumps(job),
+             'https://b.com/robots.txt': '', 'https://b.com/1': '<script src="https://cdn.ninehire.com/a.js"></script>주요업무'}
+    opened = []
+
+    def fake(self, url, *a):
+        opened.append(url)
+        return pages[url]
+    monkeypatch.setattr(sources.Web, '_open', fake)
+    monkeypatch.setattr(sources, 'public_host', lambda host: host != '127.0.0.1')
+    web = sources.Web()
+    r = sources.link_row(web, 'https://a.com/1')
+    assert (r['company'], r['title'], r['end'], r['body']) == ('가온식품', '회계 담당', '2027-01-31', '주요업무\n월 결산')
+    assert not sources.link_row(web, 'https://b.com/1').get('page') and web.list_only('https://b.com/1')
+    opened.clear()
+    for url in ('https://www.saramin.co.kr/zf_user/jobs/relay/view?rec_idx=1', 'https://x.ninehire.site/job_posting/1', 'https://career.kia.com/apply/1', 'https://cafe.naver.com/specup/1'):
+        assert sources.link_row(web, url)['title'] == '' and web.list_only(url)
+    assert opened == [] and not sources.CLOSED.search('notsaramin.co.kr')
+    with pytest.raises(sources.SourceError):
+        sources.link_row(web, 'http://127.0.0.1/1')
+    with pytest.raises(sources.SourceError):
+        sources.link_row(web, 'file:///etc/passwd')

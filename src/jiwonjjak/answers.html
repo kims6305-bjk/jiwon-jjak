@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>자소서 문항</title>
+<style>
+/*CSS*/
+section{border-top:1px solid var(--line);padding:14px 0}
+h2{font-size:15px;margin:0 0 8px;white-space:pre-line}
+textarea{display:block;width:100%;min-height:96px;font:inherit;line-height:1.7;color:inherit;background:transparent;border:1px solid var(--line);border-radius:8px;padding:10px;resize:vertical;overflow:hidden}
+.bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px}
+.count{margin-right:auto;font-variant-numeric:tabular-nums}
+.over,.bad{color:var(--bad)}
+.over{font-weight:700}
+.bar button{padding:7px 14px}
+button.plain{background:transparent;color:var(--fg);border:1px solid var(--line)}
+#items{border-bottom:1px solid var(--line);margin-bottom:14px}
+ul{margin:8px 0 0;padding-left:20px;font-size:13px}
+.state{margin:8px 0 0;font-size:13px}
+</style>
+</head>
+<body>
+<main id="form" hidden>
+<h1 id="title"></h1>
+<p>칸에서 바로 고칠 수 있어요. 저장한 글은 이 컴퓨터에 남고, AI가 이어서 볼 수 있어요.</p>
+<div id="items"></div>
+<button id="go" type="button"></button>
+</main>
+<div id="note" role="status" aria-live="polite">준비 중…</div>
+<script>
+/*BRIDGE*/
+const UNIT = {chars: '자', nospace: '자(공백 제외)', bytes: '바이트'};
+const boxes = new Map();
+let job = null;
+// 글자수 세는 법은 core.length와 같아야 한다
+const size = (text, unit) => unit === 'nospace' ? [...text.replace(/\s/g, '')].length : unit === 'bytes' ? [...text].reduce((n, c) => n + (c.codePointAt(0) < 128 ? 1 : 2), 0) : [...text].length;
+const dirty = b => b.area.value !== b.item.text;
+
+function refresh(b) {
+  const n = size(b.area.value.trim(), b.item.unit), limit = b.item.limit, over = limit && n > limit;
+  b.count.textContent = `${n.toLocaleString()} / ${limit ? limit.toLocaleString() + UNIT[b.item.unit] : '제한을 채팅으로 알려 주세요'}${over ? ` · ${(n - limit).toLocaleString()} 초과` : ''}`;
+  b.count.className = over ? 'count over' : 'count';
+  b.save.disabled = !dirty(b);
+  b.save.textContent = b.item.text && !dirty(b) ? '저장됨' : '저장';
+  b.copy.disabled = !b.area.value.trim();
+  b.area.style.height = 'auto';
+  b.area.style.height = b.area.scrollHeight + 2 + 'px';
+  const empty = [...boxes.values()].every(x => !x.area.value.trim());
+  $('go').textContent = empty ? '이 문항으로 써 달라고 하기' : '저장하고 AI에게 전체 검사 부탁하기';
+}
+
+const plain = x => x.replace('근거에 없는', '경험 카드나 회사 자료에 없는');
+function checks(b) {
+  const i = b.item, state = !i.text ? '' : i.bad.length ? '고칠 곳이 있어요' : i.loose ? '근거 확인 전이에요. 아래 단추로 검사를 부탁하세요' : i.score === null ? '필수 검사 통과 · 채점 전' : `필수 검사 통과 · AI 채점 ${i.score}점`;
+  b.state.replaceChildren(el('div', {className: i.bad.length ? 'state bad' : 'state', textContent: state}));
+  const rows = [...i.bad.map(x => el('li', {className: 'bad', textContent: plain(x)})), ...i.look.filter(x => x !== '글자수 제한을 모름').map(x => el('li', {textContent: '참고: ' + plain(x)}))];
+  if (rows.length) b.state.append(el('ul', {}, ...rows));
+}
+
+async function copy(b) {
+  const text = b.area.value.trim();
+  let ok = false;
+  try { await navigator.clipboard.writeText(text); ok = true; } catch {
+    b.area.focus(); b.area.select();
+    try { ok = document.execCommand('copy'); } catch { /* 아래에서 알려준다 */ }
+  }
+  note(ok ? `${b.item.n}번을 복사했어요. 지원 사이트에 붙여넣으세요.` : '글을 선택해 뒀어요. Ctrl+C(맥은 ⌘C)로 복사하세요.');
+}
+
+async function save(b) {
+  b.save.disabled = true;
+  const sent = b.area.value;
+  note('저장하는 중…');
+  try {
+    const r = await ask('tools/call', {name: 'answers', arguments: {job_id: job.job_id, question: b.item.n, text: sent, seen: b.item.text}});
+    if (r.isError) throw new Error(textOf(r));
+    for (const item of values(r).items) { const x = boxes.get(item.n); if (x === b || !dirty(x) && x.item.text === item.text) { x.item = item; checks(x); } }
+    if (b.area.value === sent) b.area.value = b.item.text;
+    refresh(b);
+    note(`${b.item.n}번을 저장했어요.`);
+    return true;
+  } catch (err) {
+    refresh(b);
+    note('저장하지 못했어요. ' + (err.message || ''), true);
+    return false;
+  }
+}
+
+$('go').addEventListener('click', async () => {
+  $('go').disabled = true;
+  const changed = [];
+  for (const b of boxes.values()) if (dirty(b)) { if (!await save(b)) { $('go').disabled = false; return; } changed.push(b.item.n); }
+  const empty = [...boxes.values()].every(b => !b.item.text);
+  const text = empty ? `${job.company} 자소서(${job.job_id})를 이 문항으로 써 주세요.` : `문항 카드(${job.job_id})${changed.length ? `에서 ${changed.join(', ')}번을 고쳤어요. 내용을` : ' 내용을'} 다시 읽고 검사해 주세요.`;
+  try {
+    const r = await ask('ui/message', {role: 'user', content: [{type: 'text', text}]});
+    if (r && r.isError) throw new Error();
+    note('채팅으로 보냈어요.');
+  } catch { note(`채팅에 이렇게 말해 주세요: "${text}"`); }
+  $('go').disabled = false;
+});
+
+const values = r => { const t = textOf(r), i = t.indexOf('\n현재값: '); return i < 0 ? null : JSON.parse(t.slice(i + 6)); };
+
+function result(r) {
+  const now = !r.isError && values(r);
+  if (!now) return note(textOf(r) || '문항을 불러오지 못했어요.', true);
+  job = now;
+  $('title').textContent = `${job.company} · ${job.title}`;
+  $('items').replaceChildren();
+  boxes.clear();
+  $('form').hidden = false;
+  for (const item of job.items) {
+    const id = 'q' + item.n;
+    const b = {item, area: el('textarea', {id, value: item.text, placeholder: '아직 쓰기 전이에요. 직접 써도 돼요.'}), count: el('span'), state: el('div'),
+      copy: el('button', {type: 'button', className: 'plain', textContent: '복사'}), save: el('button', {type: 'button', textContent: '저장'})};
+    b.copy.setAttribute('aria-label', `${item.n}번 복사`);
+    b.save.setAttribute('aria-label', `${item.n}번 저장`);
+    b.area.addEventListener('input', () => { refresh(b); note(''); });
+    b.copy.addEventListener('click', () => copy(b));
+    b.save.addEventListener('click', () => save(b));
+    boxes.set(item.n, b);
+    $('items').append(el('section', {}, el('h2', {}, el('label', {htmlFor: id, textContent: /^\s*\d+[.)]/.test(item.prompt) ? item.prompt : `${item.n}. ${item.prompt}`})), b.area, el('div', {className: 'bar'}, b.count, b.copy, b.save), b.state));
+    checks(b);
+  }
+  boxes.forEach(refresh);
+  note('');
+}
+addEventListener('resize', () => boxes.forEach(refresh));
+connect();
+</script>
+</body>
+</html>
