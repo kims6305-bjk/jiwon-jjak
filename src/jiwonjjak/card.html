@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>지원 조건</title>
+<style>
+:root{color-scheme:light dark;--bg:var(--color-background-primary,light-dark(#fff,#1f1f1e));--fg:var(--color-text-primary,light-dark(#1a1a19,#f5f4ef));
+--sub:var(--color-text-secondary,light-dark(#5c5b57,#b8b6ae));--line:var(--color-border-primary,light-dark(#8c8a83,#87847c));--bad:var(--color-text-danger,light-dark(#a32020,#ff9d94))}
+*{box-sizing:border-box}
+html{background:var(--bg)}
+body{margin:0;padding:16px;word-break:keep-all;overflow-wrap:anywhere;color:var(--fg);font:15px/1.5 var(--font-sans,system-ui,"Malgun Gothic",sans-serif)}
+h1{font-size:17px;margin:0 0 2px}
+p{margin:0 0 12px;color:var(--sub);font-size:13px}
+fieldset{border:0;margin:0 0 14px;padding:0;min-width:0}
+legend,.name{font-weight:600;padding:0;margin:0 0 6px;display:block}
+.opts{display:flex;flex-wrap:wrap;gap:6px}
+.opts label,.one{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
+.pair{display:flex;flex-wrap:wrap;align-items:end;gap:12px}
+.pair>div{flex:1 1 130px}
+input[type=text],input[type=number]{width:100%;font:inherit;color:inherit;background:transparent;border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+input[type=radio],input[type=checkbox]{margin:0;accent-color:currentColor}
+:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+button{font:inherit;font-weight:600;border:0;border-radius:8px;padding:10px 18px;background:var(--fg);color:var(--bg);cursor:pointer}
+button:disabled{opacity:.5;cursor:default}
+#note{margin:10px 0 0;color:var(--fg)}
+#note.bad{color:var(--bad)}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main id="form" hidden>
+<h1>지원 조건</h1>
+<p>이 컴퓨터에만 저장하고, 고른 조건은 지금 쓰는 AI에게도 전달됩니다.</p>
+<div id="fields"></div>
+<button id="save" type="button">저장하고 계속</button>
+</main>
+<div id="note" role="status" aria-live="polite">준비 중…</div>
+<script>
+const SCHEMA = /*SCHEMA*/{};
+const $ = id => document.getElementById(id), waiting = new Map();
+let nextId = 1, saved = false;
+const post = m => parent.postMessage({jsonrpc: '2.0', ...m}, '*');
+const ask = (method, params) => new Promise((ok, no) => { const id = nextId++; waiting.set(id, [ok, no]); post({id, method, params}); });
+const note = (text, bad) => { $('note').textContent = text; $('note').className = bad ? 'bad' : ''; };
+const textOf = r => ((r && r.content) || []).map(c => c.text || '').join('\n');
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+
+function draw() {
+  let pair = null;
+  for (const [key, f] of Object.entries(SCHEMA.properties)) {
+    const must = (SCHEMA.required || []).includes(key) ? ' (필수)' : '', choices = f.enum || (f.items && f.items.enum);
+    let box;
+    if (choices) {
+      const opts = choices.map(v => el('label', {}, el('input', {type: f.enum ? 'radio' : 'checkbox', name: key, value: v, checked: f.default === v}), v));
+      box = el('fieldset', {}, el('legend', {textContent: f.title + must}), el('div', {className: 'opts'}, ...opts));
+    } else if (f.type === 'boolean') {
+      box = el('fieldset', {}, el('label', {className: 'one'}, el('input', {type: 'checkbox', name: key}), f.title));
+    } else {
+      const number = f.type === 'integer';
+      const input = el('input', {type: number ? 'number' : 'text', name: key, id: key, placeholder: f.description || '', value: f.default ?? ''});
+      if (number) { input.min = f.minimum; input.max = f.maximum; input.inputMode = 'numeric'; } else input.maxLength = f.maxLength;
+      const cell = el('div', {}, el('label', {className: 'name', htmlFor: key, textContent: f.title + must}), input);
+      if (number) {
+        if (!pair) { pair = el('fieldset', {className: 'pair career'}); $('fields').append(pair); }
+        pair.append(cell);
+        continue;
+      }
+      box = el('fieldset', {}, cell);
+    }
+    pair = null;
+    $('fields').append(box);
+  }
+  $('form').addEventListener('change', career);
+  $('form').addEventListener('input', () => note(''));
+}
+const picked = key => [...document.getElementsByName(key)].filter(x => x.checked).map(x => x.value);
+const career = () => document.querySelectorAll('.career').forEach(x => { x.hidden = picked('kind')[0] === '신입'; });
+
+function fill(values) {
+  for (const [key, v] of Object.entries(values)) for (const x of document.getElementsByName(key)) {
+    if (x.type === 'radio') x.checked = x.value === v;
+    else if (x.type === 'checkbox') x.checked = Array.isArray(v) ? v.includes(x.value) : v === true;
+    else x.value = v;
+  }
+  career();
+}
+
+function read() {
+  const out = {}, fresh = picked('kind')[0] === '신입';
+  for (const [key, f] of Object.entries(SCHEMA.properties)) {
+    if (f.enum) out[key] = picked(key)[0];
+    else if (f.items) out[key] = picked(key);
+    else if (f.type === 'boolean') out[key] = document.getElementsByName(key)[0].checked;
+    else if (f.type === 'integer') {
+      const n = fresh ? 0 : Number($(key).value || 0);
+      if (!Number.isInteger(n) || n < f.minimum || n > f.maximum) throw [key, `${f.title}: ${f.minimum}~${f.maximum} 사이의 숫자로 적어 주세요.`];
+      out[key] = n;
+    } else out[key] = $(key).value.trim();
+  }
+  if (!out.kind) throw ['', '신입인지 경력인지 골라 주세요.'];
+  if (!out.role) throw ['role', '희망 직무를 적어 주세요.'];
+  const total = out.total_years * 12 + out.total_months, role = out.role_years * 12 + out.role_months;
+  if (out.kind === '경력' && !total) throw ['total_years', '총 경력을 적어 주세요.'];
+  if (role > total) throw ['role_years', '직무 경력이 총 경력보다 길어요.'];
+  return out;
+}
+
+function done(text) {
+  saved = true;
+  $('form').hidden = true;
+  note(text);
+}
+
+// 앱의 격리된 창에서는 form 제출이 막힐 수 있어 버튼 클릭만 쓴다
+$('save').addEventListener('click', async () => {
+  let values;
+  try { values = read(); } catch (err) {
+    if (!Array.isArray(err)) throw err;
+    note(err[1], true);
+    if (err[0]) $(err[0]).focus();
+    return;
+  }
+  $('save').disabled = true;
+  note('저장하는 중…');
+  try {
+    const r = await ask('tools/call', {name: 'set_conditions', arguments: {conditions: values}});
+    if (r.isError) throw new Error(textOf(r));
+    done(textOf(r).split('\n')[0]);
+  } catch (err) {
+    $('save').disabled = false;
+    note('저장하지 못했어요. 다시 누르거나 채팅으로 조건을 말해 주세요. ' + (err.message || ''), true);
+    return;
+  }
+  try {
+    const r = await ask('ui/message', {role: 'user', content: [{type: 'text', text: '지원 조건을 저장했어요. ' + (values.has_files ? '기존 자소서나 경력기술서가 있어요. ' : '') + '다음 단계로 가 주세요.'}]});
+    if (r && r.isError) throw new Error();
+  } catch { $('note').append(el('br', {}), '채팅에 "저장했어"라고 말하면 다음으로 넘어가요.'); }
+});
+
+function theme(c) {
+  if (!c) return;
+  if (c.theme) document.documentElement.style.colorScheme = c.theme;
+  for (const [k, v] of Object.entries((c.styles && c.styles.variables) || {})) if (v) document.documentElement.style.setProperty(k, v);
+}
+
+function result(r) {
+  if (saved) return;
+  const text = textOf(r), now = /^현재값: (.*)$/m.exec(text);
+  if (text.startsWith('저장함:')) return done(text.split('\n')[0]);  // AI가 채팅 내용으로 바로 저장한 경우
+  if (now) fill(JSON.parse(now[1]));
+  $('form').hidden = false;
+  note(r.isError ? text : '', r.isError);
+}
+
+addEventListener('message', e => {
+  const m = e.data;
+  if (e.source !== parent || !m || m.jsonrpc !== '2.0') return;
+  if (!m.method) {
+    const w = waiting.get(m.id);
+    waiting.delete(m.id);
+    if (w) m.error ? w[1](new Error(m.error.message)) : w[0](m.result);
+  } else if (m.method === 'ui/notifications/tool-result') result(m.params);
+  else if (m.method === 'ui/notifications/host-context-changed') theme(m.params);
+  else if (m.method === 'ui/notifications/tool-cancelled') note('취소됐어요.');
+  else if (m.id !== undefined) post(m.method === 'ping' || m.method === 'ui/resource-teardown' ? {id: m.id, result: {}} : {id: m.id, error: {code: -32601, message: 'not supported'}});
+});
+
+draw();
+ask('ui/initialize', {protocolVersion: '2026-01-26', appInfo: {name: 'jiwon-jjak', version: '1'}, clientInfo: {name: 'jiwon-jjak', version: '1'}, appCapabilities: {availableDisplayModes: ['inline']}, capabilities: {}}).then(r => {
+  theme(r && r.hostContext);
+  post({method: 'ui/notifications/initialized', params: {}});
+  new ResizeObserver(() => post({method: 'ui/notifications/size-changed', params: {width: document.documentElement.scrollWidth, height: Math.ceil(document.body.getBoundingClientRect().height)}})).observe(document.body);
+}).catch(() => note('카드를 열지 못했어요. 채팅으로 조건을 말해 주세요.', true));
+</script>
+</body>
+</html>

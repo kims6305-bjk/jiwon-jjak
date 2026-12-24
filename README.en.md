@@ -1,0 +1,158 @@
+# 지원서짝꿍 (jiwon-jjak)
+
+![jiwon-jjak: Korean cover letters written only from your confirmed experience](docs/images/cover.png)
+
+[한국어](README.md) | **English**
+
+A free, local MCP server for Korean job applications. Say "자소서 쓰고 싶어" (I want to write a cover letter) and it asks for your criteria, finds matching openings, researches the company, then drafts and checks a cover letter **using only experience you confirmed**. It runs in Claude Desktop, Claude Code and Codex. Your files stay on your computer; there is no project-run server.
+
+The interface and the output are in Korean.
+
+## How it works at a glance
+
+<img src="docs/tour-en/tour.gif" alt="Cover letters from your own experience — Asks, confirms, checks, then saves a Word file" width="960">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/tour-en/map-dark.png">
+  <img src="docs/tour-en/map-light.png" alt="Cover letters from your own experience — Asks, confirms, checks, then saves a Word file">
+</picture>
+
+## Why
+
+Left alone, an AI adds things you never did and pads the rest with stock phrases. So the order is reversed here.
+
+1. **Ask first.** Did you do it alone or with others? What got stuck, and why did you handle it that way?
+2. **Use confirmed facts only.** Only experience cards you approved become material.
+3. **Check with code.** It flags numbers, companies, certificates and claims such as "alone", "led" or "first" that your cards do not support.
+4. **Answer first.** The opening sentence carries the answer and the result.
+
+## When it's useful
+
+| When | What it does | Status |
+|---|---|---|
+| You don't know what to write | Turns your résumé into experience cards and asks for the missing scenes | ✅ |
+| Searching openings one by one is tiring | Filters 88 large-company career sites by role, years and region | ✅ |
+| You are stuck on "why this company" | Uses only facts checked against the original page | ✅ |
+| You already have a draft | Checks it without rewriting | ✅ |
+| The posting says you must write it yourself | Gives an outline and questions instead of a draft | ✅ |
+| You want small and mid-size companies | Needs a Saramin API key | ⚠️ not yet tested with a real key |
+
+It does not submit applications or predict your chances.
+
+![Criteria card](docs/images/conditions.png)
+
+## Install
+
+### Claude Desktop (macOS, Windows)
+
+1. [**Download jiwon-jjak.mcpb**](https://github.com/kims6305-bjk/jiwon-jjak/releases/latest/download/jiwon-jjak.mcpb)
+2. Open Settings → Desktop app → Extensions → Manage.
+3. Drag the file onto that screen, or choose it under Advanced settings → Install extension.
+4. Click Install, and Install again in the second dialog. API keys are optional.
+5. In a new chat, say **"자소서 쓰고 싶어"**.
+6. Choose **Always allow** for the tools, but keep **delete** on "Allow once".
+
+You don't need to install Python. Claude warns that the developer is unverified, as it does for any extension outside its directory. Read the code first if you are unsure.
+
+**Updates are automatic.** Each start checks for a new version. If you are offline or a download breaks, it starts the last version that worked. The first start needs internet.
+
+**Windows 11:** Smart App Control blocks it. PCs with that feature on are not supported yet; please don't turn it off just for this.
+
+### Claude Code, Codex
+
+Install [uv](https://docs.astral.sh/uv/) first.
+
+```
+claude mcp add -s user jiwon-jjak -- uvx jiwon-jjak@latest
+codex mcp add jiwon-jjak -- uvx jiwon-jjak@latest
+```
+
+This also checks for a new version at every start. To run offline, use `uvx --offline jiwon-jjak` instead.
+
+To see fewer permission prompts, merge this into `~/.claude/settings.json`:
+
+```json
+{"permissions": {"allow": ["mcp__jiwon-jjak"], "ask": ["mcp__jiwon-jjak__delete"]}}
+```
+
+For Codex, add this under `[mcp_servers.jiwon-jjak]` in `~/.codex/config.toml`:
+
+```toml
+default_tools_approval_mode = "approve"
+
+[mcp_servers.jiwon-jjak.tools.delete]
+approval_mode = "prompt"
+```
+
+To start it from plain conversation, add the skill file too. Codex needs it to respond reliably.
+
+```
+mkdir -p ~/.claude/skills/jiwon-jjak ~/.agents/skills/jiwon-jjak
+curl -fsSL https://raw.githubusercontent.com/kims6305-bjk/jiwon-jjak/main/src/jiwonjjak/skill/SKILL.md | tee ~/.claude/skills/jiwon-jjak/SKILL.md > ~/.agents/skills/jiwon-jjak/SKILL.md
+```
+
+## Steps
+
+1. **Criteria:** entry-level or experienced, role, years, region, company size, listed or not.
+2. **Files (optional):** put a résumé in the `지원서짝꿍/내 파일` folder. Word, Excel, PDF and Hangul (HWP, HWPX) work.
+3. **Experience cards:** say what was yours, what got stuck and what you decided. Specific answers make better letters.
+4. **Pick an opening** from the list, or paste one you found.
+5. **Paste the questions.** After research, drafting, checking and scoring, a Word file is saved in `지원서짝꿍/완성본`. You submit it yourself.
+
+## Keys (optional)
+
+| Key | Adds | Where |
+|---|---|---|
+| OpenDART | Financials and filings | opendart.fss.or.kr |
+| Korea public data portal | Public-sector openings | data.go.kr |
+| Saramin | Small and mid-size companies | oapi.saramin.co.kr (approval needed) |
+
+Get your own keys and keep them on your computer: in the Claude Desktop extension settings, or in a `키.env` file inside the `지원서짝꿍` folder. **Never type a key into the chat.**
+
+```
+OPENDART_API_KEY=
+DATA_GO_KR_API_KEY=
+SARAMIN_ACCESS_KEY=
+```
+
+## How openings are collected
+
+- Only when you search, and only from your computer. Nothing collected is uploaded or shown to others.
+- It stops when `robots.txt` disallows access or a site refuses. It never bypasses logins or blocks.
+- Sites whose terms ban crawling (companies on Ninehire) are not read; you get the address only.
+- Where a site limits AI use to references (`Content-Signal: use=reference`) or its terms restrict copying, only **the listing and link** are used. You paste the full posting yourself.
+- Naver Cafe, LinkedIn, Blind, JobPlanet, and the JobKorea and Saramin web pages are never read.
+
+Terms change. Site operators who want to be removed can open an [issue](https://github.com/kims6305-bjk/jiwon-jjak/issues).
+
+## Results so far
+
+- **Openings:** 1,153 from 88 sites without any key, with no failed site (one run, 2026-12-25). Most are large companies.
+- **Exaggeration check:** caught all 12 exaggerated test sentences and left 8 honest ones alone. The sentences were written for the test, so real letters may slip through.
+- **Letters:** two fictional applicants finished six questions, and all six opened with the answer.
+
+## Limits
+
+- What is needed to organize files and write goes **to the AI provider you use.** ID numbers, phone numbers, emails, addresses and account numbers are masked, but some may be missed. Leave out confidential company figures and client names.
+- The AI can add a plausible reason you never gave. **Read the result yourself.**
+- Scores show what to fix. They are not your chance of passing.
+- This is a personal project, not affiliated with any employer, career site, Anthropic or OpenAI.
+
+## Remove
+
+Say "내 정보 전부 지워줘" to delete criteria, experience, openings and finished letters. Delete the originals in `내 파일` and `키.env` yourself, then remove the extension in Claude's settings.
+
+## Development
+
+```
+uv run pytest                                             # tests (offline)
+uv run python packaging/build.py                          # build the installer (needs Node.js)
+uv run python tests/bundle_run.py dist/jiwon-jjak.mcpb    # test as a first install
+uv run python tests/ai_run.py <new folder>                # full run with a real AI (Claude CLI, uses tokens)
+```
+
+To release, raise the version in `pyproject.toml` and publish a GitHub release. It reaches PyPI after the maintainer approves.
+
+## License
+
+[MIT](LICENSE). This product was developed with reference to Hancom's public documentation of the Hangul document file format (.hwp). The list of group affiliates comes from the Korea Fair Trade Commission's 2026 data.

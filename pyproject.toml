@@ -1,0 +1,29 @@
+[project]
+name = "jiwon-jjak"
+version = "0.5.0"
+description = "내 경험만으로 자소서를 쓰고 검사하는 설치형 MCP"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "kims6305-bjk" }]
+keywords = ["mcp", "자소서", "자기소개서", "취업", "korea", "cover-letter", "job-search"]
+# 새 버전이 저절로 적용되므로 시험한 버전으로 고정한다
+dependencies = ["mcp==2.4.1", "olefile==0.47", "openpyxl==3.1.5", "pillow==13.0.0", "pypdf==7.4.2", "python-docx==1.2.0"]
+
+[project.urls]
+Repository = "https://github.com/kims6305-bjk/jiwon-jjak"
+
+[project.scripts]
+jiwon-jjak = "jiwonjjak.server:main"
+jiwon-jjak-collect = "jiwonjjak.jobs:main"
+
+[dependency-groups]
+dev = ["pytest>=8", "reportlab>=4"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/jiwonjjak"]

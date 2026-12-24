@@ -1,0 +1,223 @@
+{
+  "title": "내 경험만으로 자소서 쓰기",
+  "tagline": "묻고, 확인받고, 검사한 뒤 워드로 저장한다",
+  "lang": "ko",
+  "zones": [
+    {
+      "id": "z0",
+      "name": "시작"
+    },
+    {
+      "id": "z1",
+      "name": "재료 모으기"
+    },
+    {
+      "id": "z2",
+      "name": "자소서 쓰기"
+    },
+    {
+      "id": "z3",
+      "name": "결과"
+    }
+  ],
+  "parts": [
+    {
+      "id": "app",
+      "zone": "z0",
+      "name": "쓰던 AI 앱",
+      "does": "Claude나 Codex에서 말로 시작한다",
+      "paths": [],
+      "outside": true
+    },
+    {
+      "id": "sites",
+      "zone": "z0",
+      "name": "채용 사이트",
+      "does": "회사들이 공개한 채용공고 목록",
+      "paths": [],
+      "outside": true
+    },
+    {
+      "id": "files",
+      "zone": "z1",
+      "name": "이력서 읽기",
+      "does": "파일을 읽고 전화번호 같은 정보를 가린다",
+      "paths": [
+        "src/jiwonjjak/files.py"
+      ],
+      "outside": false
+    },
+    {
+      "id": "jobs",
+      "zone": "z1",
+      "name": "공고 찾기",
+      "does": "직무, 연차, 지역에 맞는 공고를 고른다",
+      "paths": [
+        "src/jiwonjjak/jobs.py",
+        "src/jiwonjjak/sources.py"
+      ],
+      "outside": false
+    },
+    {
+      "id": "company",
+      "zone": "z1",
+      "name": "회사 조사",
+      "does": "공식 자료와 원문을 대조한다",
+      "paths": [
+        "src/jiwonjjak/company.py"
+      ],
+      "outside": false
+    },
+    {
+      "id": "cards",
+      "zone": "z2",
+      "name": "경험 카드",
+      "does": "내가 맞다고 한 경험만 재료로 쓴다",
+      "paths": [
+        "src/jiwonjjak/core.py"
+      ],
+      "outside": false
+    },
+    {
+      "id": "check",
+      "zone": "z2",
+      "name": "쓰고 검사하기",
+      "does": "두괄식으로 쓰고 없는 숫자와 과장을 잡는다",
+      "paths": [
+        "src/jiwonjjak/server.py",
+        "src/jiwonjjak/core.py"
+      ],
+      "outside": false
+    },
+    {
+      "id": "out",
+      "zone": "z3",
+      "name": "워드 저장",
+      "does": "내 컴퓨터에 저장하고 제출은 직접 한다",
+      "paths": [
+        "src/jiwonjjak/files.py"
+      ],
+      "outside": false
+    }
+  ],
+  "links": [
+    {
+      "from": "app",
+      "to": "files",
+      "says": "이력서",
+      "proof": {
+        "path": "src/jiwonjjak/server.py",
+        "quote": "text, hidden = files.mask(files.read(target))"
+      }
+    },
+    {
+      "from": "sites",
+      "to": "jobs",
+      "says": "공고 목록",
+      "proof": {
+        "path": "src/jiwonjjak/jobs.py",
+        "quote": "futures = {pool.submit(p[3], web): p for p in jobs}"
+      }
+    },
+    {
+      "from": "files",
+      "to": "cards",
+      "says": "정리한 경험",
+      "proof": {
+        "path": "src/jiwonjjak/server.py",
+        "quote": "body = {k: files.mask(v)[0] for k, v in card.model_dump"
+      }
+    },
+    {
+      "from": "jobs",
+      "to": "company",
+      "says": "고른 공고",
+      "proof": {
+        "path": "src/jiwonjjak/server.py",
+        "quote": "lines, found, choices = firm.official(job['company'], corp_code)"
+      }
+    },
+    {
+      "from": "cards",
+      "to": "check",
+      "says": "확인한 경험",
+      "proof": {
+        "path": "src/jiwonjjak/core.py",
+        "quote": "elif not cards[ref]['confirmed']:"
+      }
+    },
+    {
+      "from": "company",
+      "to": "check",
+      "says": "확인한 사실",
+      "proof": {
+        "path": "src/jiwonjjak/core.py",
+        "quote": "for ref in p['facts']:"
+      }
+    },
+    {
+      "from": "check",
+      "to": "out",
+      "says": "통과한 글",
+      "proof": {
+        "path": "src/jiwonjjak/server.py",
+        "quote": "note = files.export_docx(path, job, data['cards'], done"
+      }
+    }
+  ],
+  "stories": [
+    {
+      "name": "자소서 한 편",
+      "beats": [
+        {
+          "part": "app",
+          "text": "\"자소서 쓰고 싶어\"라고 말하고 이력서를 넣는다"
+        },
+        {
+          "part": "files",
+          "text": "이력서를 읽고 개인정보를 가린다"
+        },
+        {
+          "part": "cards",
+          "text": "경험을 카드로 정리해 맞는지 묻는다"
+        },
+        {
+          "part": "check",
+          "text": "확인한 카드로 쓰고, 다시 대조해 과장을 잡는다"
+        },
+        {
+          "part": "out",
+          "text": "통과한 글을 워드 파일로 저장한다"
+        }
+      ]
+    }
+  ],
+  "built": {
+    "files": {
+      "src/jiwonjjak/company.py": {
+        "at": "src/jiwonjjak/company.py",
+        "id": "34ac3ffa64e5c55b5f6106ca9f7ef01183ee4182"
+      },
+      "src/jiwonjjak/core.py": {
+        "at": "src/jiwonjjak/core.py",
+        "id": "8262e6ac612ce949f8dc0aab64d57dd719c09106"
+      },
+      "src/jiwonjjak/files.py": {
+        "at": "src/jiwonjjak/files.py",
+        "id": "ca93d1ee4d2d35148f350f26deb3c8c29a31e9f4"
+      },
+      "src/jiwonjjak/jobs.py": {
+        "at": "src/jiwonjjak/jobs.py",
+        "id": "a0512737e1203b429a75d5ecd0315892a82ec304"
+      },
+      "src/jiwonjjak/server.py": {
+        "at": "src/jiwonjjak/server.py",
+        "id": "b47c6d78ca29d97bae4e7be74342b498b84db049"
+      },
+      "src/jiwonjjak/sources.py": {
+        "at": "src/jiwonjjak/sources.py",
+        "id": "d6afaee10d9a861b20883e0fee96cc3c2a2f1cda"
+      }
+    }
+  }
+}
