@@ -35,7 +35,8 @@ Left alone, an AI adds things you never did and pads the rest with stock phrases
 | You are stuck on "why this company" | Uses only facts checked against the original page | ✅ |
 | You already have a draft | Checks it without rewriting | ✅ |
 | The posting says you must write it yourself | Gives an outline and questions instead of a draft | ✅ |
-| You want small and mid-size companies | Needs a Saramin API key | ⚠️ not yet tested with a real key |
+| You are applying to a small or mid-size company | Paste the posting and questions you found. Writing and checking work the same way | ✅ |
+| You want it to find small and mid-size openings for you | Needs a Saramin API key. Without one, results are mostly large groups and their affiliates | ⚠️ not yet tested with a real key |
 
 It does not submit applications or predict your chances.
 
@@ -105,7 +106,7 @@ curl -fsSL https://raw.githubusercontent.com/kims6305-bjk/jiwon-jjak/main/src/ji
 |---|---|---|
 | OpenDART | Financials and filings | opendart.fss.or.kr |
 | Korea public data portal | Public-sector openings | data.go.kr |
-| Saramin | Small and mid-size companies | oapi.saramin.co.kr (approval needed) |
+| Saramin | Automatic search for small and mid-size companies (without it, paste the posting) | oapi.saramin.co.kr (approval needed) |
 
 Get your own keys and keep them on your computer: in the Claude Desktop extension settings, or in a `키.env` file inside the `지원서짝꿍` folder. **Never type a key into the chat.**
 
