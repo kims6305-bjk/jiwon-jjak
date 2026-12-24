@@ -68,16 +68,21 @@ def describe(cond):
     return ' · '.join(parts)
 
 
+NO_COMPANY = '회사 미정'
+ASK_QUESTIONS = ('이용자에게 이렇게 부탁한다: "지원 사이트의 자소서 작성 화면에 나온 문항을 글자수 제한까지 그대로 복사해서 붙여넣어 주세요. '
+                 '로그인해야 보이는 경우가 많아요. 문항이 없는 자유 양식이면 그렇다고 알려 주세요." 받은 문항은 add_job의 questions로 저장한다. 문항을 짐작해서 만들지 않는다')
+
+
 def next_step(data):
     if not data['conditions']:
         return 'set_conditions로 조건을 받는다. 값 없이 부르면 입력창이 뜬다', None
     if not any(c['confirmed'] for c in data['cards'].values()):
         return '기존 파일이 있으면 import_documents, 없으면 대화로 경험을 묻고 profile에 저장한다', 'experience'
     if not data['jobs']:
-        return 'search_jobs로 맞는 공고를 찾거나, 이미 고른 공고가 있으면 붙여넣어 달라고 해 add_job에 저장한다', 'jobs'
+        return 'search_jobs로 맞는 공고를 찾거나, 이미 지원할 곳이 있으면 회사명, 공고, 자소서 문항을 붙여넣어 달라고 해 add_job에 저장한다. 문항만 있어도 저장된다', 'jobs'
     job = list(data['jobs'].values())[-1]
     if not job['questions']:
-        return '{}의 자소서 문항을 이용자에게 받아 add_job으로 저장하고, company로 회사 자료를 모은다'.format(job['company']), 'company'
+        return '{} 문항이 아직 없다. {}. 그다음 company로 회사 자료를 모은다'.format(job['company'], ASK_QUESTIONS), 'company'
     if not core.finished(data, job):
         return '{}의 자소서를 쓰고 check_draft로 검사·채점한다'.format(job['company']), 'write'
     return 'export로 저장하거나 새 공고를 받는다', None
@@ -85,7 +90,7 @@ def next_step(data):
 
 @tool('시작·이어하기', read=True)
 def start(step: Literal['', 'experience', 'jobs', 'company', 'write', 'review'] = '') -> str:
-    """자소서 작성, 이직·취업 준비, 채용공고 비교를 시작하거나 이어서 할 때 가장 먼저 부른다. 저장된 상태와 다음 할 일, 그 단계 안내를 준다. step을 주면 그 단계 안내만 다시 준다."""
+    """자소서 작성, 이직·취업 준비, 채용공고 비교를 시작하거나 이어서 할 때, 이용자가 자소서 문항을 붙여넣었을 때 가장 먼저 부른다. 저장된 상태와 다음 할 일, 그 단계 안내를 준다. step을 주면 그 단계 안내만 다시 준다."""
     if step:
         return guide(step)
     data = core.load()
@@ -314,16 +319,17 @@ class Fact(BaseModel):
 @tool('공고·문항 저장')
 def add_job(company: str = '', title: str = '', posting: str = '', experience: str = '', questions: list[Question] | None = None,
             facts: list[Fact] | None = None, url: str = '', job_id: str = '') -> str:
-    """이용자가 붙여넣은 채용공고와 자소서 문항을 저장하고, 경력 조건이 맞는지와 본인 작성 요구가 있는지 확인한다. posting에는 공고 본문을, experience에는 공고의 경력 조건 문구만(예: 경력 3~5년) 넣는다. 조사한 회사 사실은 facts에 출처와 함께 넣는다. 저장된 공고에 문항이나 사실을 더할 때는 job_id를 준다."""
+    """이용자가 붙여넣은 채용공고와 자소서 문항을 저장하고, 경력 조건이 맞는지와 본인 작성 요구가 있는지 확인한다. posting에는 공고 본문을, experience에는 공고의 경력 조건 문구만(예: 경력 3~5년) 넣는다. 조사한 회사 사실은 facts에 출처와 함께 넣는다. 저장된 공고에 문항이나 사실, 회사명을 더할 때는 job_id를 준다. 회사를 몰라도 문항만 먼저 저장할 수 있다."""
     data = core.load()
     if job_id:
         if job_id not in data['jobs']:
             raise ValueError('없는 공고: ' + job_id)
         job = data['jobs'][job_id]
     else:
-        if not company.strip() or not title.strip():
-            raise ValueError('회사명과 공고 제목이 필요하다')
+        if not questions and not (company.strip() and title.strip()):
+            raise ValueError('회사명과 공고 제목, 또는 자소서 문항이 필요하다')
         job_id, job = new_job(data)
+        job.update(company=NO_COMPANY, title='자소서')
     for key, value in (('company', company), ('title', title), ('posting', posting), ('experience', experience), ('url', url)):
         if value.strip():
             job[key] = value.strip()
@@ -375,7 +381,8 @@ def describe_job(data, job_id, job):
     out += ['회사 사실: ' + ', '.join('{} {}'.format(k, f['text'][:30]) for k, f in job['facts'].items())] if job['facts'] else []
     if rule:
         out.append('첨삭 모드: 공고에 "{}" 문구가 있다. 대신 써 주지 않고 뼈대, 질문, 이용자가 쓴 글의 검사만 한다. 이용자에게 알린다.'.format(rule))
-    out.append('[다음] ' + ('자소서 문항을 받아 questions로 저장한다' if not job['questions'] else
+    out.append('[다음] ' + (ASK_QUESTIONS if not job['questions'] else
+                          '회사명과 공고를 이용자에게 묻고 add_job(job_id="{}", company=..., title=..., posting=...)으로 채운다. 기다리는 동안 회사를 묻지 않는 경험 문항은 start(step="write") 안내대로 먼저 써도 된다'.format(job_id) if job['company'] == NO_COMPANY else
                           '회사 사실이 없으면 company로 조사하고, start(step="write") 안내대로 쓴다'))
     return out
 
@@ -467,7 +474,7 @@ def pick_jobs(data, ids):
             out.append('본문이 그림이다. 아래 그림을 읽어 글로 옮기고 add_job(job_id="{}", posting=...)으로 저장한다.{}'.format(
                 job_id, ' 그림이 길어 뒷부분은 빠졌다.' if cut else '') if parts else '본문을 읽지 못했다. 이용자에게 주소를 열어 공고 내용을 붙여넣어 달라고 한다.')
     core.save(data)
-    out.append('[다음] 이용자에게 요약해 주고 자소서 문항을 받아 add_job으로 저장한다. 회사 자료는 company로 모은다')
+    out.append('[다음] 공고를 요약해 준다. 여러 개면 먼저 쓸 곳을 고르게 한다. {}. 회사 자료는 company로 모은다'.format(ASK_QUESTIONS))
     text = NOTE + '\n'.join(out)
     return [text] + [Image(data=p, format='jpeg') for p in pictures[:6]] if pictures else text
 
@@ -483,6 +490,8 @@ def company(job_id: str, facts: list[Fact] | None = None, corp_code: str = '') -
         out = add_facts(job, [f.model_dump() for f in facts])
         core.save(data)
         return '\n'.join(out + ['[다음] 사실이 3개 이상이면 자소서를 쓴다. 저장되지 않은 것은 원문 문장을 그대로 다시 넣는다'])
+    if job['company'] == NO_COMPANY:
+        raise ValueError('회사명이 없다. 이용자에게 묻고 add_job(job_id, company=...)으로 먼저 채운다')
     name = jobs.company_key(job['company']) + corp_code
     old = data['companies'].get(name)
     if old and (core.date.today() - core.date.fromisoformat(old['at'])).days < 7:

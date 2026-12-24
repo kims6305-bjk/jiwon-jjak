@@ -97,7 +97,7 @@ curl -fsSL https://raw.githubusercontent.com/kims6305-bjk/jiwon-jjak/main/src/ji
 2. **Files (optional):** put a résumé in the `지원서짝꿍/내 파일` folder. Word, Excel, PDF and Hangul (HWP, HWPX) work.
 3. **Experience cards:** say what was yours, what got stuck and what you decided. Specific answers make better letters.
 4. **Pick an opening** from the list, or paste one you found.
-5. **Paste the questions.** After research, drafting, checking and scoring, a Word file is saved in `지원서짝꿍/완성본`. You submit it yourself.
+5. **Paste the questions.** Copy them from the application site exactly as shown, including the length limits. After research, drafting, checking and scoring, a Word file is saved in `지원서짝꿍/완성본`. You submit it yourself.
 
 ## Keys (optional)
 

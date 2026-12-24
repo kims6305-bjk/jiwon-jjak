@@ -80,6 +80,27 @@ def test_form_closed(tmp_path):
     asyncio.run(run())
 
 
+def test_questions_first(tmp_path):
+    """문항을 먼저 부탁하고, 회사를 몰라도 문항만으로 저장·검사된다."""
+    async def run():
+        async with Client(server(tmp_path)) as c:
+            ask = '그대로 복사해서 붙여넣어'
+            await call(c, 'set_conditions', conditions={'kind': '신입', 'role': '마케팅'})
+            await call(c, 'profile', action='save', cards=[{'title': '동아리 SNS', 'actions': '계정 운영', 'result': '팔로워 300명에서 1,200명'}])
+            await call(c, 'profile', action='confirm', ids=['E1'], user_reply='맞아요')
+            await call(c, 'add_job', ok=False)
+            text = await call(c, 'add_job', questions=[{'prompt': '성과를 낸 경험을 쓰시오.\n0 / 700자'}])
+            assert '회사 미정' in text and '문항 1: 700자' in text and '회사명과 공고를 이용자에게 묻고' in text
+            await call(c, 'company', ok=False, job_id='J1')
+            row = {'question': 1, 'n': 1, 'text': '팔로워를 300명에서 1,200명으로 늘렸습니다.', 'cards': ['E1']}
+            assert '/700' in await call(c, 'check_draft', job_id='J1', paragraphs=[row])
+            text = await call(c, 'add_job', job_id='J1', company='가온식품', title='마케팅 신입')
+            assert '가온식품 · 마케팅 신입' in text and '회사 미정' not in text and '문항 1: 700자' in text
+            assert ask in await call(c, 'add_job', company='나온식품', title='홍보 신입')
+            assert ask in await call(c, 'start')
+    asyncio.run(run())
+
+
 def test_whole_flow(tmp_path):
     async def run():
         async with Client(server(tmp_path)) as c:
