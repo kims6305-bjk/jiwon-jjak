@@ -51,7 +51,7 @@
       "id": "jobs",
       "zone": "z1",
       "name": "공고 찾기",
-      "does": "직무, 연차, 지역에 맞는 공고를 고른다",
+      "does": "직무, 연차, 지역, 고용형태로 고른다",
       "paths": [
         "src/jiwonjjak/jobs.py",
         "src/jiwonjjak/sources.py"
@@ -125,7 +125,7 @@
       "says": "정리한 경험",
       "proof": {
         "path": "src/jiwonjjak/server.py",
-        "quote": "body = {k: files.mask(v)[0] for k, v in card.model_dump"
+        "quote": "body = {k: files.mask(v, typed=True)[0] for k, v in card.model_dump"
       }
     },
     {
@@ -134,7 +134,7 @@
       "says": "고른 공고",
       "proof": {
         "path": "src/jiwonjjak/server.py",
-        "quote": "lines, found, choices = firm.official(job['company'], corp_code)"
+        "quote": "lines, found, choices, stakes = firm.official(job['company'], corp_code)"
       }
     },
     {

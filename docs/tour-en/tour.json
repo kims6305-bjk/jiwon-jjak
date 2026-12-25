@@ -51,7 +51,7 @@
       "id": "jobs",
       "zone": "z1",
       "name": "Find openings",
-      "does": "Filters by role, years and region",
+      "does": "Filters by role, years, region and contract",
       "paths": [
         "src/jiwonjjak/jobs.py",
         "src/jiwonjjak/sources.py"
@@ -125,7 +125,7 @@
       "says": "Experience",
       "proof": {
         "path": "src/jiwonjjak/server.py",
-        "quote": "body = {k: files.mask(v)[0] for k, v in card.model_dump"
+        "quote": "body = {k: files.mask(v, typed=True)[0] for k, v in card.model_dump"
       }
     },
     {
@@ -134,7 +134,7 @@
       "says": "Chosen opening",
       "proof": {
         "path": "src/jiwonjjak/server.py",
-        "quote": "lines, found, choices = firm.official(job['company'], corp_code)"
+        "quote": "lines, found, choices, stakes = firm.official(job['company'], corp_code)"
       }
     },
     {
