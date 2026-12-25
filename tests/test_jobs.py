@@ -275,8 +275,8 @@ def test_company_only_shows_every_job(monkeypatch):
 
 
 def test_email_is_not_an_ai_ban():
-    assert not core.self_written_only('우편, 방문 접수 및 E-mail을 통한 지원서 제출은 불가합니다')
-    assert core.self_written_only('생성형 AI를 사용한 지원서는 불이익이 있습니다') and core.self_written_only('지원서는 본인이 직접 작성해야 하며')
+    assert core.writing_rule('우편, 방문 접수 및 E-mail을 통한 지원서 제출은 불가합니다') == ('', '')
+    assert core.writing_rule('생성형 AI를 사용한 지원서는 불이익이 있습니다')[0] == '금지'
 
 
 def test_search_needs_conditions():

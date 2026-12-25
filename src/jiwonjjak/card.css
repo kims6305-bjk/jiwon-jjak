@@ -13,6 +13,9 @@ p{margin:0;text-wrap:pretty}
 .lead{color:var(--hero-sub);font-size:13px}
 #steps{display:flex;gap:6px;list-style:none;margin:0 0 18px;padding:0;font-size:12px;color:#b5c9bc}
 #steps li{flex:1;border-top:2px solid #4b7159;padding-top:6px}
+#steps button.step{all:unset;display:block;width:100%;padding-bottom:8px;color:inherit;cursor:pointer;text-decoration:underline;text-decoration-color:#4b7159;text-underline-offset:3px}
+#steps button.step:hover{color:#fff;text-decoration-color:currentColor}
+#steps button.step:focus-visible{outline:2px solid var(--go);outline-offset:2px}
 #steps [aria-current]{border-color:var(--go);color:var(--go);font-weight:700}
 .item{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:18px;margin:0 0 12px;box-shadow:0 1px 3px #12352414}
 .meta{color:var(--sub);font-size:13px}

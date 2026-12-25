@@ -196,27 +196,27 @@
     "files": {
       "src/jiwonjjak/company.py": {
         "at": "src/jiwonjjak/company.py",
-        "id": "34ac3ffa64e5c55b5f6106ca9f7ef01183ee4182"
+        "id": "d6a6b8f3406743ebb44add0306ad21fdcb134835"
       },
       "src/jiwonjjak/core.py": {
         "at": "src/jiwonjjak/core.py",
-        "id": "d29d7be3ab8fde0cf334fd7134ca9ff0f6a4085f"
+        "id": "c4e787ec2bcb2a1c82c2dba866c98744a3756378"
       },
       "src/jiwonjjak/files.py": {
         "at": "src/jiwonjjak/files.py",
-        "id": "23011ce9f5011de60d601ac15c918b2e3b706d25"
+        "id": "a5632564dcf046dea833ae62b208e14e6818574b"
       },
       "src/jiwonjjak/jobs.py": {
         "at": "src/jiwonjjak/jobs.py",
-        "id": "9b9c827aa511f329e47911e683e9bf82d9181bf4"
+        "id": "b23625d336d0bca2a062efc4a7a1df9dba7045ea"
       },
       "src/jiwonjjak/server.py": {
         "at": "src/jiwonjjak/server.py",
-        "id": "ae2adeb28a01ca3eca94e07222d819bf301c5668"
+        "id": "8b68af044d9827a975015d3d9ef8771de79ecfea"
       },
       "src/jiwonjjak/sources.py": {
         "at": "src/jiwonjjak/sources.py",
-        "id": "37d310039b178e8270ab6d2541a20e4c5aa40704"
+        "id": "847e52a5e95ece0b1eb34db0dea09d82be659a32"
       }
     }
   }

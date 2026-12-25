@@ -128,7 +128,7 @@ def test_whole_flow(tmp_path):
             cards = [{'title': '동아리 SNS 운영', 'period': '2025.03~2025.12', 'actions': '주 2회 게시물 기획, 연락처 010-1234-5678',
                       'result': '팔로워 300명에서 1,200명', 'source': '이력서.docx'}, {'title': '축제 부스 운영', 'actions': '조원 4명의 일을 표로 나눔'}]
             text = await call(c, 'profile', action='save', cards=cards)
-            assert '물어볼 것' in text and 'E1: 혼자/같이/보조' in text
+            assert '빠진 것' in text and '동아리 SNS 운영' in text
             assert '몫: 안 물어봄' in await call(c, 'profile', action='get', ids=['E1'])
             assert '010-1234' not in await call(c, 'profile', action='get', ids=['E1'])
             await call(c, 'profile', ok=False, action='confirm', ids=['E1'])
@@ -147,12 +147,13 @@ def test_whole_flow(tmp_path):
                               facts=[{'text': '비전은 매일의 식탁을 가볍게', 'url': 'https://example.com'}])
             assert '경력 조건: 맞음' in text and '300자(공백 포함)' in text
             one = {'question': 1, 'n': 1, 'text': '팔로워를 1,200명으로 늘린 기획을 식탁 이야기로 이어 가고 싶어 지원했습니다.', 'cards': ['E1'], 'facts': ['F1']}
+            why = {'question': 1, 'fact': '비전은 매일의 식탁을 가볍게', 'work': '식탁 이야기를 콘텐츠로 만든다', 'mine': '팔로워를 늘린 기획', 'plan': '식탁 이야기 연재', 'attack': '동아리 규모와 다르지 않나', 'facts': ['F1'], 'cards': ['E2']}
             two = {'question': 2, 'n': 1, 'text': '축제 부스에서 조원 4명의 일을 표로 나눴습니다.', 'cards': ['E2']}
-            text = await call(c, 'check_draft', job_id='J1', paragraphs=[one, two])
-            assert '확인하지 않은 카드 E1' in text
+            text = await call(c, 'check_draft', job_id='J1', paragraphs=[two])
+            assert '확인하지 않은 카드 E2' in text
             await call(c, 'profile', action='confirm', ids=['E1', 'E2'], user_reply='둘 다 맞아요')
             await call(c, 'export', ok=False, job_id='J1')
-            text = await call(c, 'check_draft', job_id='J1', paragraphs=[{**one, 'text': '팔로워를 1,500명으로 늘렸습니다.'}])
+            text = await call(c, 'check_draft', job_id='J1', logic=[why], paragraphs=[{**one, 'text': '팔로워를 1,500명으로 늘렸습니다.'}])
             assert '근거에 없는 숫자 "1,500명"' in text
             await call(c, 'check_draft', ok=False, job_id='J1', reviews=[{'question': 1, 'scores': GOOD}])  # 검사 실패면 채점 불가
             assert '필수 검사 통과' in await call(c, 'check_draft', job_id='J1', paragraphs=[one])
@@ -170,7 +171,7 @@ def test_whole_flow(tmp_path):
 
             text = await call(c, 'add_job', company='라온유통', title='영업', posting='경력 5년 이상\n지원서는 본인이 직접 작성해야 합니다',
                               questions=[{'prompt': '포부 (500자)'}])
-            assert '경력 조건: 제외' in text and '첨삭 모드' in text
+            assert '경력 조건: 제외' in text and '[초안 받기] [뼈대만 받기]' in text
             mine = {'question': 1, 'n': 1, 'text': '부스 일을 표로 나눈 방식으로 일하겠습니다.', 'cards': ['E2']}
             await call(c, 'check_draft', ok=False, job_id='J2', paragraphs=[mine])
             await call(c, 'check_draft', job_id='J2', paragraphs=[mine], written_by_user=True)
@@ -220,7 +221,7 @@ def test_career_and_interview(tmp_path):
             assert again != path and path.read_text() == '이용자가 고친 파일' and '총 경력' in files.read(again)  # 기간과 맞을 때만 적는다
 
             await call(c, 'add_job', company='라온유통', title='회계 경력', posting='결산 담당\n지원서는 본인이 직접 작성해야 합니다', questions=[{'prompt': '개선 경험 (300자)'}])
-            assert '직접 쓰라는' in await call(c, 'career_doc', ok=False, job_id='J1', sections=[old])
+            assert '뼈대만 받기' in await call(c, 'career_doc', ok=False, job_id='J1', sections=[old])
             await call(c, 'check_draft', job_id='J1', written_by_user=True, paragraphs=[{'question': 1, 'n': 1, 'text': '팀장과 함께 월 결산을 9일에서 6일로 줄였습니다.', 'cards': ['E1']}])
             text = await call(c, 'interview_prep', job_id='J1')
             assert '9일에서 6일로 줄였습니다' in text and '# 면접 준비' in text
@@ -234,7 +235,7 @@ def test_career_and_interview(tmp_path):
             now = lambda t: json.loads(t.split('\n현재값: ')[1])['items']
             item = now(await call(c, 'interview_cards', job_id='J1', question=1, answer='제가 혼자 9일에서 4일로 줄였습니다. 연락처는 010-1234-5678입니다.'))[0]
             assert any('"4일"' in x and '9일, 6일' in x for x in item['look']) and any('혼자' in x for x in item['look']) and '1234-5678' not in item['answer'], item
-            await call(c, 'interview_cards', ok=False, job_id='J1', question=1, answer='덮어쓰기')
+            await call(c, 'interview_cards', ok=False, job_id='J1', question=1, answer='덮어쓰기', prompt=q['text'])
             fine = '팀장님과 함께 부서별 마감일을 정해서 9일에서 6일이 됐습니다.'
             assert now(await call(c, 'interview_cards', job_id='J1', question=1, answer=fine, seen=item['answer']))[0]['look'] == []
             await call(c, 'interview_prep', job_id='J1', questions=[two])

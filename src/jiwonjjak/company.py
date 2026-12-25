@@ -58,8 +58,26 @@ def won(text):
     return ('-' if number < 0 else '') + body
 
 
+def holdings(web, code):
+    """가장 최근 정기보고서의 경영참여 출자 [[회사, 지분율]]과 사실. 직접 출자만 나오고 손자회사는 안 나온다."""
+    year = date.today().year
+    for y, report, label in ((year, '11014', '3분기'), (year, '11012', '반기'), (year, '11013', '1분기'), (year - 1, '11011', '사업'), (year - 1, '11014', '3분기'), (year - 1, '11012', '반기')):
+        rows = _dart(web, 'otrCprInvstmntSttus', corp_code=code, bsns_year=y, reprt_code=report).get('list') or []
+        got = []
+        for r in rows:
+            share = re.sub(r'[^\d.]', '', r.get('trmend_blce_qota_rt') or '')
+            book = int(re.sub(r'[^\d]', '', r.get('trmend_blce_acntbk_amount') or '') or 0)
+            if '경영' in (r.get('invstmnt_purps') or '') and re.fullmatch(r'\d+(\.\d+)?', share) and float(share):
+                got.append((book, ' '.join(r['inv_prm'].split()), float(share)))
+        if got:
+            got.sort(reverse=True)
+            text = '{}년 {}보고서의 경영참여 출자(직접 지분): {}'.format(y, label, ', '.join('{} {:g}%'.format(n, s) for _, n, s in got[:10]))
+            return [[n, s] for _, n, s in got], [{'text': text, 'url': VIEW + rows[0]['rcept_no'], 'date': str(y), 'quote': '', 'checked': 'OpenDART'}]
+    return [], []
+
+
 def official(name, corp=''):
-    """(요약 줄, 사실 목록, 후보). 후보가 있으면 같은 이름이 여럿이라 이용자가 골라야 한다."""
+    """(요약 줄, 사실 목록, 후보, 출자한 회사). 후보가 있으면 같은 이름이 여럿이라 이용자가 골라야 한다."""
     web, group, listed = Web(), jobs.group_of(name), jobs.listed_companies().get(jobs.company_key(name))
     lines, facts = [], []
     lines.append('대기업: ' + ('공시대상기업집단 "{}" 소속(공정위 2026년 지정)'.format(group) if group else '공시대상기업집단 명단에 없음'))
@@ -67,16 +85,16 @@ def official(name, corp=''):
     if listed and listed['site']:
         lines.append('홈페이지: ' + listed['site'])
     if not jobs.key('OPENDART_API_KEY'):
-        return lines + ['재무·공시: OpenDART 키가 없어 생략'], facts, []
+        return lines + ['재무·공시·자회사: OpenDART 키가 없어 생략. 자회사나 투자한 회사를 글에 쓰려면 지분과 연결 여부가 적힌 자료를 직접 찾는다'], facts, [], []
     found = corp_codes().get(jobs.company_key(name), [])
     if corp:
         found = [c for v in corp_codes().values() for c in v if c[0] == corp]
     elif len(found) > 1:
         found = [c for c in found if c[2]] or found
     if len(found) > 1:
-        return lines, facts, found[:5]
+        return lines, facts, found[:5], []
     if not found:
-        return lines + ['공시: OpenDART에서 같은 이름을 찾지 못함'], facts, []
+        return lines + ['공시: OpenDART에서 같은 이름을 찾지 못함'], facts, [], []
     code = found[0][0]
     d = _dart(web, 'company', corp_code=code)
     born = d.get('est_dt') or ''
@@ -108,7 +126,8 @@ def official(name, corp=''):
             and '기재정정' not in r['report_nm']]
     for r in main[:6]:
         lines.append('공시 {}: {} {}{}'.format(r['rcept_dt'], ' '.join(r['report_nm'].split()), VIEW, r['rcept_no']))
-    return lines, facts, []
+    stakes, held = holdings(web, code)
+    return lines, facts + held, [], stakes
 
 
 # ---------- 출처 확인 ----------

@@ -12,6 +12,13 @@
 .unit input{padding-right:52px;appearance:textfield}
 .unit span{position:absolute;right:14px;top:50%;transform:translateY(-50%);color:var(--sub);pointer-events:none}
 #save{width:100%}
+details{border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+summary{font-weight:600;cursor:pointer}
+.job{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:12px 0;border-bottom:1px solid var(--line)}
+.job .opts{grid-column:1/-1}
+.job label.name{margin:0 0 4px;font-size:13px}
+#sum{margin-top:12px;font-weight:600}
+@media (max-width:420px){.job{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
@@ -30,11 +37,43 @@ let saved = false;
 const GROUPS = {kind: 0, regions: 1};  // 이 칸부터 새 묶음
 const head = (title, must) => { const m = /^(.*?)\(선택\)$/.exec(title); return [m ? m[1] : title, ...(m || must ? [el('span', {className: 'tag', textContent: must ? '필수' : '선택'})] : [])]; };
 
+// 회사별 기간으로 총 경력 세기. 세는 법은 core.worked_months와 같아야 한다: 겹친 달은 한 번, 입사·퇴사한 달 포함
+const monthOf = v => { const m = /^\s*((?:19|20)\d\d)\s*[.\-/년]\s*(1[0-2]|0?[1-9])\s*월?\s*$/.exec(v); return m ? m[1] * 12 + +m[2] - 1 : null; };
+const union = rows => { const seen = new Set(); for (const [a, b] of rows) for (let m = a; m <= b; m++) seen.add(m); return seen.size; };
+function periods() {
+  const rows = [], list = el('div'), sum = el('p', {id: 'sum'}), now = new Date(), say = n => `${Math.floor(n / 12)}년 ${n % 12}개월`;
+  sum.setAttribute('role', 'status');
+  const count = () => {
+    const used = rows.filter(r => r.start.value.trim() || r.end.value.trim());
+    const spans = used.map(r => [monthOf(r.start.value), r.now.checked ? now.getFullYear() * 12 + now.getMonth() : monthOf(r.end.value), r.same.checked]);
+    if (!used.length) { sum.textContent = ''; return; }
+    if (spans.some(([a, b]) => a === null || b === null || a > b)) { sum.textContent = '입사와 퇴사 연월을 2020.01처럼 적어 주세요.'; return; }
+    const total = union(spans), role = union(spans.filter(s => s[2]));
+    for (const [k, v] of [['total_years', Math.floor(total / 12)], ['total_months', total % 12], ['role_years', Math.floor(role / 12)], ['role_months', role % 12]]) $(k).value = v;
+    sum.textContent = `총 경력 ${say(total)} · 희망 직무 ${say(role)} (월 단위 계산, 겹친 기간은 한 번만)`;
+  };
+  const add = () => {
+    const n = rows.length + 1, field = (name, id) => el('input', {type: 'text', id: id + n, placeholder: '예: 2020.01', inputMode: 'decimal'});
+    const r = {start: field('입사', 'from'), end: field('퇴사', 'to'), now: el('input', {type: 'checkbox'}), same: el('input', {type: 'checkbox', checked: true})};
+    r.now.addEventListener('change', () => { r.end.disabled = r.now.checked; });
+    rows.push(r);
+    list.append(el('div', {className: 'job'}, el('div', {}, el('label', {className: 'name', htmlFor: r.start.id, textContent: `${n}번째 회사 입사`}), r.start), el('div', {}, el('label', {className: 'name', htmlFor: r.end.id, textContent: `${n}번째 회사 퇴사`}), r.end),
+      el('div', {className: 'opts'}, el('label', {}, r.now, '재직 중'), el('label', {}, r.same, '희망 직무였어요'))));
+  };
+  list.addEventListener('input', count);
+  list.addEventListener('change', count);
+  add();
+  const more = el('button', {type: 'button', id: 'addjob', className: 'plain', textContent: '회사 추가'});
+  more.addEventListener('click', () => { add(); rows.at(-1).start.focus(); });
+  return el('details', {className: 'career', id: 'periods'}, el('summary', {textContent: '총 경력을 기간으로 계산하기'}), list, el('div', {className: 'bar'}, more), sum);
+}
+
 function draw() {
   let pair = null, group;
   for (const [key, f] of Object.entries(SCHEMA.properties)) {
     const must = (SCHEMA.required || []).includes(key), choices = f.enum || (f.items && f.items.enum);
     if (key in GROUPS) { group = el('div', {className: 'item'}); $('fields').append(group); }
+    if (key === 'total_years') group.append(periods());
     let box;
     if (choices) {
       const opts = choices.map(v => el('label', {}, el('input', {type: f.enum ? 'radio' : 'checkbox', name: key, value: v, checked: f.default === v}), v));

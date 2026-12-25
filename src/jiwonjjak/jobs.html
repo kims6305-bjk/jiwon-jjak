@@ -17,6 +17,7 @@ h2{margin:2px 0 4px}
 .top{margin-bottom:4px}
 .link{min-height:40px;margin:4px 0 -8px 34px;padding:0;border:0;background:none;color:var(--pri);font-size:13px;font-weight:500;text-decoration:underline;text-underline-offset:3px}
 #go{flex:1 1 220px}
+.group{margin:20px 0 10px}
 </style>
 </head>
 <body>
@@ -65,21 +66,22 @@ function result(r) {
   const now = !r.isError && values(r);
   if (!now) return note(textOf(r) || '공고를 불러오지 못했어요.', true);
   items = now.items;
-  $('items').replaceChildren(...items.map(i => {
+  const first = items.findIndex(i => i.ask.some(x => x !== i.size));
+  $('items').replaceChildren(...items.flatMap((i, n) => {
     const [tone, end] = due(i), ask = i.ask.filter(x => x !== i.size);  // "규모 모름"은 윗줄에 이미 있다
     i.box = el('input', {type: 'checkbox'});
     i.box.setAttribute('aria-label', `${i.company} ${i.title}`);
     i.box.addEventListener('change', () => { refresh(); note(''); });
     const link = el('button', {type: 'button', className: 'link', textContent: i.list ? '채용 목록 열기 (제목으로 찾기)' : '공고 원문 열기'});
     link.addEventListener('click', () => openLink(i));
-    return el('article', {className: 'item'},
+    return [...(n === first ? [el('h2', {className: 'group', textContent: '연차나 고용형태를 원문에서 확인할 공고'})] : []), el('article', {className: 'item'},
       el('label', {className: 'pick'}, i.box, el('div', {},
         el('div', {className: 'top'}, el('span', {className: 'firm', textContent: i.company}), el('span', {className: 'badge ' + tone, textContent: end})),
         el('h2', {textContent: i.title}),
-        el('p', {className: 'meta', textContent: [i.level, i.place, i.size].join(' · ')}),
+        el('p', {className: 'meta', textContent: [i.level, i.type, i.place, i.size].filter(Boolean).join(' · ')}),
         ...(i.why ? [el('p', {className: 'why', textContent: i.why})] : []),
         ...(ask.length ? [el('p', {className: 'ask', textContent: '확인할 것: ' + ask.join(', ')})] : []))),
-      link);
+      link)];
   }));
   $('form').hidden = false;
   refresh();

@@ -189,10 +189,10 @@ def day(value):
     return '상시' if re.search(r'상시|채용\s*시|충원', value) else ''
 
 
-def row(company, title, url, exp='', loc='', end='', duties='', body=''):
+def row(company, title, url, exp='', loc='', end='', duties='', body='', type=''):
     clean = lambda v: ' '.join(html.unescape(str(v or '')).split())
     return {'company': clean(company), 'title': clean(title), 'url': url, 'exp': clean(exp), 'loc': clean(loc),
-            'end': day(end), 'duties': clean(duties)[:300], 'body': body}
+            'end': day(end), 'duties': clean(duties)[:300], 'body': body, 'type': clean(type)}
 
 
 def pages(fetch, limit=30):
@@ -277,6 +277,9 @@ def _greeting_queries(page):
             for q in (next_data(page).get('dehydratedState') or {}).get('queries', [])}
 
 
+HIRE = {'FULL_TIME': '정규직', 'CONTRACT': '계약직', 'INTERN': '인턴', 'DISPATCH': '파견'}
+
+
 def greeting(host, company):
     def fetch(web):
         root = 'https://' + host
@@ -305,7 +308,8 @@ def greeting(host, company):
             if re.search(r'career|채용|talent|recruit', name, re.I) or name.lower() == host.split('.')[0]:  # 회사명이 아니라 사이트 이름
                 name = company
             out.append(row(name if len(name) > 1 else company, x['title'], '{}/ko/o/{}'.format(root, x['openingId']), ' / '.join(filter(None, exp)),
-                           place, x.get('dueDate') or '상시', duty))
+                           place, x.get('dueDate') or '상시', duty,
+                           type=' / '.join(dict.fromkeys(next((v for k, v in HIRE.items() if k in ((s.get('jobPositionEmployment') or {}).get('employmentType') or '')), '') for s in spots)).strip(' /')))
         return out
     return fetch
 
@@ -344,7 +348,7 @@ def greenhouse(board, company, link=''):
                 continue
             kind = pick('Prior Experience') or ('인턴' if re.search(r'인턴|\bintern', pick('Employment') + ' ' + x['title'], re.I) else '')
             out.append(row(pick('소속 자회사') or company, x['title'], link.format(x['id']) if link else x['absolute_url'], kind, place,
-                           x.get('application_deadline') or pick('Valid Through') or pick('클로징 일자') or '상시', pick('중분류')))
+                           x.get('application_deadline') or pick('Valid Through') or pick('클로징 일자') or '상시', pick('중분류'), type=pick('Employment')))
         return out
     return fetch
 
@@ -374,7 +378,7 @@ def sk(web):
         'sort': '2', 'searchText': '', 'corpCode': '', 'jobRole': '', 'recruitType': '', 'workingType': '', 'workingRegion': ''},
         headers={'X-Requested-With': 'XMLHttpRequest', 'Referer': 'https://www.skcareers.com/Recruit', 'Cookie': 'language=ko'})
     return [row(x['corpName'], x['title'], 'https://www.skcareers.com/Recruit/Detail/' + x['noticeID'], x.get('recruitType'),
-                x.get('workingArea'), x.get('end') or '상시', x.get('jobRole')) for x in d['list']]
+                x.get('workingArea'), x.get('end') or '상시', x.get('jobRole'), type={'정규': '정규직', '계약': '계약직'}.get(x.get('workingType'), x.get('workingType'))) for x in d['list']]
 
 
 def samsung(web):
@@ -512,7 +516,7 @@ def kakao(web):
             for x in d.get('jobList') or []:
                 body = '\n'.join(text_of(x.get(k), True) for k in ('introduction', 'workContentDesc', 'qualification', 'jobOfferProcessDesc'))
                 rows.append(row(x.get('companyName') or '카카오', x['jobOfferTitle'].replace('[공동체]', '').strip(), 'https://careers.kakao.com/jobs/' + x['realId'],
-                                '인턴' if '인턴' in (x.get('employeeTypeName') or '') else '', x.get('locationName'), x.get('endDate') or '상시', x.get('jobTypeName'), body))
+                                '인턴' if '인턴' in (x.get('employeeTypeName') or '') else '', x.get('locationName'), x.get('endDate') or '상시', x.get('jobTypeName'), body, x.get('employeeTypeName')))
             return rows, n + 1 < d.get('totalPage', 1)
         out += pages(page)
     return out
@@ -716,7 +720,7 @@ def alio(key):
                 body = '\n'.join('[{}]\n{}'.format(label, text_of(x.get(k), True)) for label, k in (
                     ('지원 자격', 'aplyQlfcCn'), ('우대', 'prefCn'), ('전형', 'scrnprcdrMthdExpln')) if x.get(k))
                 rows.append(row(x['instNm'], x['recrutPbancTtl'], 'https://job.alio.go.kr/recruitview.do?idx={}'.format(x['recrutPblntSn']),  # srcUrl은 기관 첫 화면이라 여러 공고가 겹친다
-                                (x.get('recrutSeNm') or '').replace('+', '/'), x.get('workRgnNmLst'), x.get('pbancEndYmd'), x.get('ncsCdNmLst'), body))
+                                (x.get('recrutSeNm') or '').replace('+', '/'), x.get('workRgnNmLst'), x.get('pbancEndYmd'), x.get('ncsCdNmLst'), body, x.get('hireTypeNmLst')))
             return rows, (n + 1) * 100 < d.get('totalCount', 0)
         return pages(page)
     return fetch
@@ -748,7 +752,7 @@ def narailter(key):
                 kind = next((get(x, k) for k in ('type01', 'type02') if get(x, k) in PUBLIC_KIND), '')  # 설명서와 실제 응답의 칸이 서로 바뀌어 있다
                 area = ' '.join(dict.fromkeys(AREA[c[:2]] for c in get(x, 'areacode').split(',') if c[:2] in AREA))
                 rows.append(row(get(x, 'insttname'), get(x, 'title'), 'https://www.gojobs.go.kr/apmView.do?empmnsn=' + get(x, 'idx'),
-                                '경력' if kind == 'e02' else '', area, get(x, 'enddate'), PUBLIC_KIND.get(kind, '')))
+                                '경력' if kind == 'e02' else '', area, get(x, 'enddate'), PUBLIC_KIND.get(kind, ''), type='계약직' if kind == 'e03' else ''))
             return rows, (n + 1) * 1000 < int(root.findtext('.//totalCount') or 0)
         today = datetime.now().strftime('%Y-%m-%d')
         return [r for r in pages(page) if r['end'] >= today]  # 장마다 거르면 마감된 것만 있는 장에서 멈춘다
@@ -776,7 +780,7 @@ def saramin(key, keywords, stock=''):
                 number = parse_qs(urlsplit(x['url']).query).get('rec_idx', [x['id']])[0]
                 name = lambda k: (p.get(k) or {}).get('name') or ''
                 out.append(row(x['company']['detail']['name'], p['title'], 'https://www.saramin.co.kr/zf_user/jobs/relay/view?rec_idx=' + str(number),
-                               level.get('name'), name('location').replace('&gt;', '>'), end, ' '.join((name('job-code'), x.get('keyword') or ''))))
+                               level.get('name'), name('location').replace('&gt;', '>'), end, ' '.join((name('job-code'), x.get('keyword') or '')), type=name('job-type')))
         return out
     return fetch
 

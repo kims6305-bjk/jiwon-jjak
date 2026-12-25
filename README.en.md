@@ -31,10 +31,12 @@ Left alone, an AI adds things you never did and pads the rest with stock phrases
 | When | What it does | Status |
 |---|---|---|
 | You don't know what to write | Turns your résumé into experience cards and asks for the missing scenes | ✅ |
-| Searching openings one by one is tiring | Filters 143 company career sites by role, years and region | ✅ |
-| You are stuck on "why this company" | Uses only facts checked against the original page | ✅ |
+| Searching openings one by one is tiring | Filters 143 company career sites by role, years, region and contract type. Openings that don't state these are listed separately | ✅ |
+| You're not sure how many years you have | Enter start and end months per company. Overlaps are counted once | ✅ |
+| You are stuck on "why this company" | Uses only facts checked against the original page, and tests whether the fact is really a reason to apply | ✅ |
+| The form has a box per employer | Creates one box per company, written as short result-first lines | ✅ |
 | You already have a draft | Checks it without rewriting | ✅ |
-| The posting says you must write it yourself | Gives an outline and questions instead of a draft | ✅ |
+| The posting says you must write it yourself | You choose a draft or an outline only. If the posting bans AI, it gives an outline and questions only | ✅ |
 | You are applying to a small or mid-size company | Paste the posting and questions you found. Writing and checking work the same way | ✅ |
 | You want it to find small and mid-size openings for you | Needs a Saramin API key. Without one, results are mostly large groups and their affiliates | ⚠️ not yet tested with a real key |
 

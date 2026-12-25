@@ -11,9 +11,11 @@
 dl{display:grid;grid-template-columns:84px 1fr;gap:6px 12px;margin:12px 0 0}
 dt{color:var(--sub);font-size:13px;line-height:1.85}
 dd{margin:0;white-space:pre-line}
-.tip{margin-top:12px;font-size:13px;color:var(--sub)}
+.tip{font-size:13px;color:var(--sub)}
 .edit{display:grid;gap:20px}
 .edit textarea{min-height:76px}
+.more{display:grid;gap:14px;margin-top:16px;padding-top:14px;border-top:1px dashed var(--line)}
+.more textarea{min-height:64px}
 .msg{margin-top:10px;font-size:13px}
 .msg:empty{display:none}
 #go{width:100%}
@@ -23,7 +25,7 @@ dd{margin:0;white-space:pre-line}
 <body>
 <main id="form" hidden>
 <h1>경험 카드</h1>
-<p class="lead">내용과 숫자가 맞는지 봐 주세요. "맞아요"를 누른 카드만 자소서에 써요.</p>
+<p class="lead">자소서에 쓸 경험 3~5개만 먼저 봐도 돼요. "맞아요"를 누른 카드만 자소서에 써요.</p>
 <div id="items"></div>
 <button id="go" type="button"></button>
 </main>
@@ -32,6 +34,7 @@ dd{margin:0;white-space:pre-line}
 /*BRIDGE*/
 const ROWS = [['role', '맡은 역할'], ['actions', '한 일'], ['scene', '막혔던 일'], ['result', '결과'], ['extra', '그 밖에']];
 const HELP = {role: '예: 결산 담당', extra: '자격증, 도구, 배운 점', scene: '막혔던 일과 그때 한 판단, 그 이유', result: '달라진 점과 숫자'};
+const SHARE = [['혼자', '혼자 했어요'], ['같이', '같이 했어요'], ['보조', '도왔어요']];
 const cards = new Map();
 
 function refresh() {
@@ -52,6 +55,7 @@ async function reply(c, answer, card) {
     view(c);
     c.title.focus();
     refresh();
+    note('');
   } catch (err) {
     c.box.querySelectorAll('button').forEach(b => { b.disabled = false; });
     c.msg.className = 'msg bad'; c.msg.textContent = '저장하지 못했어요. ' + (err.message || '');
@@ -63,7 +67,13 @@ const button = (c, text, className, run) => { const b = el('button', {type: 'but
 function view(c) {
   c.editing = false;
   const i = c.item, on = i.state === '확인됨', off = i.state === '쓰지 않음';
-  const miss = [...(i.share ? [] : ['혼자 했는지 같이 했는지']), ...(i.scene ? [] : ['막혔던 일과 그때 한 판단'])];
+  const shares = () => SHARE.map(([v, t]) => el('label', {}, el('input', {type: 'radio', name: i.id + '_pick', value: v}), t));
+  const got = off ? {} : {...(i.share ? {} : {share: shares()}), ...(i.scene ? {} : {scene: el('textarea', {id: i.id + '_ask', placeholder: '떠오르는 대로 짧게 적어도 돼요'})})};
+  const added = () => ({share: got.share ? (got.share.map(l => l.firstChild).find(x => x.checked) || {value: ''}).value : i.share, scene: got.scene ? got.scene.value.trim() : i.scene});
+  const more = [...(got.share ? [el('fieldset', {}, el('legend', {textContent: '누가 했나요?'}), el('div', {className: 'opts'}, ...got.share))] : []),
+    ...(got.scene ? [el('div', {}, el('label', {className: 'name', htmlFor: got.scene.id, textContent: '막혔던 일이 있었나요? 어떻게 하기로 했고, 왜 그랬나요?'}), got.scene)] : [])];
+  const okay = () => { const a = added(); return a.share === i.share && a.scene === i.scene ? reply(c, '맞아요') : reply(c, '고칠게요', {...Object.fromEntries(['title', 'org', 'period', ...ROWS.map(r => r[0])].map(k => [k, i[k]])), ...a}); };
+  c.typed = () => { const a = added(); return a.share !== i.share || a.scene !== i.scene; };
   c.box.className = off ? 'item off' : 'item';
   c.title = el('h2', {tabIndex: -1, textContent: i.title});
   c.msg = el('p', {className: 'msg'});
@@ -73,9 +83,9 @@ function view(c) {
     el('div', {className: 'top'}, c.title, el('span', {className: 'badge ' + (on ? 'ok' : off ? 'mute' : 'hot'), textContent: i.state})),
     el('p', {className: 'meta', textContent: [i.org, i.period, i.share && (i.share === '보조' ? '도왔어요' : i.share + ' 했어요')].filter(Boolean).join(' · ')}),
     ...(rows.length ? [el('dl', {}, ...rows)] : []),
-    ...(miss.length && !off ? [el('p', {className: 'tip', textContent: '더 적으면 글이 좋아져요: ' + miss.join(', ')})] : []),
+    ...(more.length ? [el('div', {className: 'more'}, ...more, el('p', {className: 'tip', textContent: '모르면 비워 두고 넘어가도 돼요.'}))] : []),
     el('div', {className: 'bar'}, ...(off ? [button(c, '다시 넣기', 'plain', () => reply(c, '맞아요'))] : [
-      ...(on ? [] : [button(c, '맞아요', '', () => reply(c, '맞아요'))]),
+      ...(on ? more.length ? [button(c, '답 저장', '', okay)] : [] : [button(c, '맞아요', '', okay)]),
       button(c, '고칠게요', 'plain', () => edit(c)), button(c, '쓰지 마세요', 'quiet', () => reply(c, '쓰지 마세요'))])),
     c.msg);
 }
@@ -83,7 +93,7 @@ function view(c) {
 function edit(c) {
   const i = c.item, got = {}, id = k => `${i.id}_${k}`;
   const field = (k, name, tag = 'input', props = {}) => { got[k] = el(tag, {id: id(k), value: i[k], ...(tag === 'input' ? {type: 'text'} : {}), ...props}); return el('div', {}, el('label', {className: 'name', htmlFor: id(k), textContent: name}), got[k]); };
-  const share = [['혼자', '혼자 했어요'], ['같이', '같이 했어요'], ['보조', '도왔어요']].map(([v, t]) => el('label', {}, el('input', {type: 'radio', name: id('share'), value: v, checked: i.share === v}), t));
+  const share = SHARE.map(([v, t]) => el('label', {}, el('input', {type: 'radio', name: id('share'), value: v, checked: i.share === v}), t));
   c.msg = el('p', {className: 'msg'});
   c.msg.setAttribute('role', 'status');
   const save = button(c, '저장하기', '', () => {
@@ -104,11 +114,14 @@ function edit(c) {
 }
 
 $('go').addEventListener('click', async () => {
+  if (!await leave()) return;
   const count = s => [...cards.values()].filter(c => c.item.state === s).length, rest = count('확인 전');
   $('go').disabled = true;
   await tell(`경험 카드를 확인했어요(확인 ${count('확인됨')}장${rest ? `, 아직 ${rest}장` : ''}). 다음 단계로 가 주세요.`);
   refresh();
 });
+
+leave = async () => { if (![...cards.values()].some(c => c.editing || c.typed && c.typed())) return true; note('적던 카드를 먼저 저장해 주세요.', true); return false; };
 
 function result(r) {
   const now = !r.isError && values(r);

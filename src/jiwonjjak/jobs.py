@@ -59,7 +59,7 @@ def merge_into(data, name, group, via, rows, now):
         k = job_key(r['url'])
         same = data['rows'].get(k)
         if same and same['source'] == name:  # 한 공고에 모집 분야가 여러 줄
-            for field in ('exp', 'loc', 'duties'):
+            for field in ('exp', 'loc', 'duties', 'type'):
                 if r[field] and r[field] not in same[field]:
                     same[field] = (same[field] + ' / ' + r[field]).strip(' /')[:600]
             continue
@@ -105,7 +105,7 @@ def plan(watch=(), keywords=()):
 def browser_row(r):
     if not re.search(r'[?&]\w+=', r['url']):  # 공고마다 주소가 없는 사이트는 목록 주소에 꼬리표를 붙여 구분한다
         r = {**r, 'url': r['url'] + '#' + job_key(r['company'] + r['title'] + r['end'])}
-    return sources.row(**{k: r.get(k, '') for k in ('company', 'title', 'url', 'exp', 'loc', 'end', 'duties')})
+    return sources.row(**{k: r.get(k, '') for k in ('company', 'title', 'url', 'exp', 'loc', 'end', 'duties', 'type')})
 
 
 def collect(watch=(), keywords=(), force=False, budget=BUDGET):
@@ -232,9 +232,19 @@ def experience(r):
         return site
     if '신입' in found and '경력' in site + found and not re.search(r'\d', found):
         return '신입/경력'
-    if site == '경력' and r.get('body_exp'):
-        return r['body_exp']
-    return ' '.join(dict.fromkeys((site + ' ' + found).split())) or r.get('body_exp', '')
+    body = years_in(r['body']) if r.get('body') else r.get('body_exp', '')
+    if site == '경력' and body:
+        return body
+    return ' '.join(dict.fromkeys((site + ' ' + found).split())) or body
+
+
+def contract_type(r):
+    """'정규직'|'계약직'|'인턴', 안 적혔거나 섞여 있으면 ''. 무기계약직과 정규직 전환형은 이용자마다 달리 보므로 ''로 둔다."""
+    t = re.sub(r'\s', '', ' '.join((r['title'], r['exp'], r.get('type') or '')))
+    if re.search(r'무기계약|정규직?전환|전환형', t):
+        return ''
+    found = {name for name, p in (('인턴', r'인턴'), ('계약직', r'계약직|비정규직|기간제|파견|촉탁|위촉직|임시직|일용직'), ('정규직', r'(?<!비)정규직')) if re.search(p, t)}
+    return found.pop() if len(found) == 1 else ''
 
 
 def judge(r, cond, keywords, listed):
@@ -258,6 +268,12 @@ def judge(r, cond, keywords, listed):
         ask.append('연차 안 적힘')
     elif '직무별' in level:
         ask.append('직무별 연차 다름')
+    if cond.get('types'):
+        kind = contract_type(r)
+        if kind and kind not in cond['types']:
+            out.append('고용형태 다름')
+        elif not kind:
+            ask.append('고용형태 확인')
     if cond.get('regions'):
         where = region(r['loc']) or region(r['title']) or region(r.get('body_loc'))
         if not where and ABROAD.search(r['loc']):
@@ -293,7 +309,7 @@ def conflict(a, b):
     known = lambda e: e and (e['new'] or e['min'] is not None)  # 연차 없이 "경력"만 적힌 것은 비교할 수 없다
     if known(p) and known(q) and (p['new'], p['min'], p['max']) != (q['new'], q['min'], q['max']) and not (p['any'] or q['any']):
         return True
-    contract = lambda r: '계약직' in r['title'] + r['exp']
+    contract = lambda r: contract_type(r) == '계약직'
     return contract(a) != contract(b)
 
 
@@ -319,8 +335,8 @@ def dedupe(rows):
             same['also'].append(r['url'])
             if r['end'] and same['end'] and r['end'] != same['end']:
                 same['note'] = '다른 사이트에는 마감 ' + r['end']
-            for field in ('exp', 'loc', 'end', 'body'):
-                same[field] = same[field] or r[field]
+            for field in ('exp', 'loc', 'end', 'body', 'type'):
+                same[field] = same.get(field) or r.get(field, '')
             continue
         r = {**r, 'also': []}
         out.append(r)
@@ -334,26 +350,30 @@ YEARS = re.compile(r'\d+\s*년\s*이상\s*[~\-∼,]?\s*\d+\s*년\s*(?:이하|미
 
 def years_in(text):
     """본문의 필수 경력 연차. 우대 조건은 빼고, 직무마다 다르면 가장 낮은 것을 쓰고 표시한다."""
-    found, bonus = [], False
+    found, bonus, new = [], False, False
     for x in text.splitlines():
         if len(x) < 40 and re.search(r'우대', x) and not YEARS.search(x):
             bonus = True
         elif len(x) < 40 and re.search(r'자격|필수|담당|모집|근무|지원', x):
             bonus = False
-        if bonus or re.search(r'우대|계약\s*기간|근속|이내|졸업|운전|보유 기간', x) or not re.search(r'경력|경험|실무|유관|종사|이력|분야.*근무', x):
+        # "졸업 후 2년", "3년제"의 년은 경력이 아니다. 같은 줄에 적힌 경력은 읽는다
+        x = re.sub(r'졸업\s*(?:일로부터|후|한\s*지)\s*\d+\s*년\s*(?:이내|이하|미만|이상)?|\d\s*년제', ' ', re.sub(r'\([^)]*우대[^)]*\)', ' ', x))
+        if bonus or re.search(r'우대|계약\s*기간|근속|이내|운전|보유 기간|업력|역사|전통|설립|창립', x) or not re.search(r'경력|경험|실무|유관|종사|이력|분야.*근무', x):
             continue
         spans = [core.parse_experience(m) for m in YEARS.findall(x)]
-        spans = [e for e in spans if e and e['min'] is not None and (e['max'] or 0) <= 480]
+        spans = [e for e in spans if e and e['min'] is not None and max(e['min'], e['max'] or 0) <= 480]
         found += [(e['min'], e['max']) for e in spans]
+        new = new or bool(spans) and bool(re.search(r'신입(?! ?(?:제외|불가|지원 ?불가))', x))
     if not found:
         return ''
     found = [f for f in found if f[0]] or found
     low, high = min(found, key=lambda f: f[0])
+    head = '신입/' if new else ''
     if len({f[0] for f in found}) > 1:
-        return '경력 {}년 이상(직무별 다름)'.format(low // 12)
+        return head + '경력 {}년 이상(직무별 다름)'.format(low // 12)
     if high is None:
-        return '경력 {}년 이상'.format(low // 12)
-    return '경력 {}~{}년'.format(low // 12, high // 12 - 1) if low else '경력 {}년 이하'.format(high // 12 - 1)
+        return head + '경력 {}년 이상'.format(low // 12)
+    return head + '경력 {}~{}년'.format(low // 12, high // 12 - 1) if low else head + '경력 {}년 이하'.format(high // 12 - 1)
 
 
 def enrich(data, rows, limit=24):
@@ -414,7 +434,7 @@ def brief(r):
     dated = r['end'][:2] == '20'
     return {'id': r['id'], 'company': re.sub(r'\(주\)|㈜|주식회사', '', r['company']).strip(), 'title': r['title'][:70], 'level': experience(r)[:22] or '경력 모름',
             'place': ', '.join(region(r['loc']) or region(r.get('body_loc'))) or r['loc'][:15] or '지역 모름',
-            'end': r['end'][5:].replace('-', '/') + ' 마감' if dated else r['end'] or '마감 모름',
+            'type': contract_type(r), 'end': r['end'][5:].replace('-', '/') + ' 마감' if dated else r['end'] or '마감 모름',
             'days': (date.fromisoformat(r['end'][:10]) - date.today()).days if dated else None, 'size': size_of(r) or '규모 모름', 'url': page, 'list': bool(tag)}
 
 

@@ -17,11 +17,15 @@ async function tell(text) {
   } catch { note(`채팅에 이렇게 말해 주세요: "${text}"`); }
 }
 
-// 위쪽 초록 띠: 다섯 단계 가운데 지금 어디인지와 제목. 끝난 단계인지는 카드가 알 수 없어 표시하지 않는다
+// 위쪽 초록 띠: 다섯 단계 가운데 지금 어디인지와 제목. 다른 단계를 누르면 채팅으로 부탁한다. 끝난 단계인지는 카드가 알 수 없어 표시하지 않는다
+const GO = ['지원 조건을 다시 보고 싶어요.', '경험 카드를 보여 주세요.', '공고를 고르고 싶어요.', '자소서 문항 카드를 보여 주세요.', '면접 준비를 하고 싶어요.'];
+let leave = async () => true;  // 옮겨 가기 전에 쓰던 글을 저장한다. 못 하면 false
 const steps = now => $('form').prepend(el('div', {className: 'hero'}, el('ol', {id: 'steps'}, ...['조건', '경험', '공고', '자소서', '면접'].map((x, i) => {
-  const li = el('li', {textContent: `${i + 1} ${x}`});
-  if (i === now) li.setAttribute('aria-current', 'step');
-  return li;
+  if (i === now) { const li = el('li', {textContent: `${i + 1} ${x}`}); li.setAttribute('aria-current', 'step'); return li; }
+  const go = el('button', {type: 'button', className: 'step', textContent: `${i + 1} ${x}`});
+  go.setAttribute('aria-label', `${x} 단계로 가기`);
+  go.addEventListener('click', async () => { if (await leave()) await tell(GO[i]); });
+  return el('li', {}, go);
 })), ...$('form').querySelectorAll('h1,.lead')));
 
 function theme(c) {

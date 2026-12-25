@@ -52,7 +52,7 @@ async function save(b) {
   const sent = b.area.value;
   b.state.textContent = '저장하는 중…';
   try {
-    const r = await ask('tools/call', {name: 'interview_cards', arguments: {job_id: job.job_id, question: b.item.n, answer: sent, seen: b.item.answer}});
+    const r = await ask('tools/call', {name: 'interview_cards', arguments: {job_id: job.job_id, question: b.item.n, answer: sent, seen: b.item.answer, prompt: b.item.text}});
     if (r.isError) throw new Error(textOf(r));
     b.item = values(r).items.find(i => i.n === b.item.n);
     if (b.area.value === sent) b.area.value = b.item.answer;
@@ -74,6 +74,7 @@ $('go').addEventListener('click', async () => {
   await tell(`면접 답변(${job.job_id})을 적었어요. 읽고 봐 주세요.`);
   $('go').disabled = false;
 });
+leave = async () => { for (const b of boxes.values()) if (dirty(b) && !await save(b)) return false; return true; };
 $('mock').addEventListener('click', async () => {
   for (const b of boxes.values()) if (dirty(b) && !await save(b)) return;
   await tell(`이 질문들로 모의면접을 해 주세요(${job.job_id}). 한 번에 하나씩 물어봐 주세요.`);

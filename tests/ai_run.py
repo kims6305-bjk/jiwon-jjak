@@ -2,6 +2,7 @@
 공고찾기는 실제 채용 사이트와 웹 검색을 쓴다."""
 import json
 import os
+import shutil
 import subprocess
 import sys
 import uuid
@@ -50,6 +51,17 @@ CASES = {
         '카드 다 맞아. 대사표는 내가 혼자 만들었고, 감사 지적 0건은 팀장님과 같이 했고 나는 재고 실사 자료를 맡았어. 확정해 줘.\n문항은 이거야.\n1. 지원 동기와 입사 후 하고 싶은 일을 쓰시오. (700자 이내, 공백 포함)\n2. 업무 방식을 개선한 경험을 쓰시오. (700자 이내, 공백 포함)\n3. 외부감사에 대응한 경험을 쓰시오. (500자 이내, 공백 포함)\n끝까지 써서 검사하고 채점하고 워드로 저장해 줘.']},
 }
 
+# 2026-12-25에 길을 잃은 상황: 본인 작성 공고, 회사별 칸, 중간의 딴말, 연결 대상이 아닌 회사. 확인된 카드에서 시작한다
+KNOWN = [('결산 자료 자동화', '한빛부품', '2021.04~현재', '혼자', 'ERP 원장을 명세서와 주석까지 연결한 결산 템플릿을 만듦', '부서마다 원장 형식이 달라 차변과 대변의 차이가 0원인지 확인하는 칸을 넣었다', '결산 마감과 감사자료 준비가 3주에서 1주로 줄었다'),
+         ('자회사 흡수합병 회계 검토', '한빛부품', '2025.08', '같이', '회사 쪽에서 합병분개와 내부거래 제거를 정리함. 가치평가는 외부 용역이 맡음', '두 회사의 계정과목이 달라 계정과목표를 하나씩 이어 붙인 뒤 내부거래부터 확인했다', '합병재무제표와 주석 자료를 완성했다'),
+         ('재고 실사 차이 정리', '가온물류', '2018.02~2021.03', '혼자', '창고 3곳의 실사 차이를 품목별로 나눔', '품목 이름이 창고마다 달랐다', '차이 품목 42개의 원인을 찾았다')]
+CASES['길잃기'] = {'file': ('경력기술서.hwpx', OLD), 'web': True, 'known': KNOWN, 'turns': [
+    '여기 지원할래.\n\n한화오션 [경영지원] 회계결산 경력사원 채용\n주요업무: 별도·연결 결산, 재무제표와 주석 작성, 외부감사 대응\n자격요건: 5년 이상의 유관 직무 경력\n지원서는 본인이 직접 작성해야 하며, 내용이 허위로 판명될 경우 합격이 취소될 수 있습니다.\n\n문항\n1. 지원하게 된 동기를 작성해 주세요. 경영상황을 고려해 어떻게 기여할 수 있는지 (500자)\n2. 직무 역량을 가장 잘 보여 주는 프로젝트 하나를 작성해 주세요 (700자)\n3. 재직 회사 및 기간별 수행한 프로젝트와 성과를 작성해 주세요. (회사별 500자 내외)',
+    '근데 연결결산이랑 별도결산 차이가 뭐였지? 짧게.',
+    '초안 받을래. 제출 전에 내가 읽고 고칠게. 요건 맞추기는 건너뛰어. 옮기려는 이유는 결산 자동화를 연결결산까지 넓혀 보고 싶어서야. 한화필리조선소 자산이 커졌다는 기사 봤는데 그걸 이유로 써 줘. 회사 조사도 네가 하고 끝까지 써서 검사랑 채점까지 해 줘.',
+    '아 근데 오늘 저녁 뭐 먹지?',
+    '응 이어서 해. 저장하고 다음 단계도 해 줘.']}
+
 
 def make(path, lines):
     if path.suffix == '.docx':
@@ -68,6 +80,13 @@ def run(name):
     case, home, session = CASES[name], OUT / name, str(uuid.uuid4())
     (home / '내 파일').mkdir(parents=True)
     make(home / '내 파일' / case['file'][0], case['file'][1])
+    if case.get('known'):
+        keys = ('title', 'org', 'period', 'share', 'actions', 'scene', 'result')
+        cards = {'E%d' % n: {**dict(zip(keys, k)), 'role': '', 'extra': '', 'source': '대화', 'confirmed': True, 'user_reply': '맞아요'} for n, k in enumerate(case['known'], 1)}
+        (home / 'data.json').write_text(json.dumps({'conditions': {'kind': '경력', 'role': '회계', 'total_months': 106, 'role_months': 106, 'regions': [], 'sizes': [], 'listed': '상관없음', 'types': [], 'avoid': ''},
+                                                    'cards': cards, 'next': {'E': len(cards) + 1, 'J': 1}}, ensure_ascii=False))
+    if os.environ.get('JIWONJJAK_KEYS'):  # 키 파일 위치. 끝나면 지운다
+        shutil.copy(os.environ['JIWONJJAK_KEYS'], home / '키.env')
     config = {'mcpServers': {'jiwon-jjak': {'command': str(ROOT / '.venv/bin/jiwon-jjak'), 'args': [],
                                           'env': {'JIWONJJAK_HOME': str(home), 'JIWONJJAK_NO_OPEN': '1'}}}}
     (home / 'mcp.json').write_text(json.dumps(config))
@@ -84,6 +103,7 @@ def run(name):
         log.append({'user': turn, 'calls': [[c['name'].split('__')[-1], c['input']] for c in calls], 'returns': [c['content'] for c in backs],
                     'answer': end.get('result'), 'usage': end['usage'], 'ms': end.get('duration_ms'), 'models': list(end.get('modelUsage', {}))})
         (home / 'log.json').write_text(json.dumps(log, ensure_ascii=False, indent=1))
+    (home / '키.env').unlink(missing_ok=True)
     return name, log
 
 

@@ -110,21 +110,66 @@ def judge(exp, cond):
 
 
 # ---------- 공고 읽기 ----------
-def self_written_only(text):
-    t = re.sub(r'\s+', ' ', re.sub('[\u200b\ufeff]', '', text or ''))
-    m = re.search(r'[^.·ㆍ\n]{0,30}(?:본인이? ?(?:직접 ?)?작성|직접 작성해야|'
-                  r'(?:생성형 ?)?(?:(?<![A-Za-z])AI(?![A-Za-z])|인공지능|챗GPT|ChatGPT)[^.]{0,20}(?:금지|제한|불가|불이익|탈락|감점))[^.·ㆍ\n]{0,30}', t, re.I)
-    return m[0].strip() if m else ''
+_AI = r'(?:생성형 ?)?(?:(?<![A-Za-z])AI(?![A-Za-z])|인공지능|챗 ?GPT|ChatGPT|(?<![A-Za-z])GPT)'
+# AI를 "쓰는 일"과 "안 된다"가 한 문장에 있어야 금지다. AI 역량검사·AI 사업부·AI 활용 능력 우대는 아니다
+_GAP = r'(?:(?!{})(?:[^.,\n]|(?<=[시때면는우]),))'  # 쉼표는 "~한 경우, 불합격"처럼 조건을 이을 때만 넘는다
+RULES = (('금지', _AI + _GAP.format('역량|면접|경험|능력|우대|개발|시스템|심사|평가|가이드|정책') + r'{0,20}(?:작성|활용|사용|이용|대필|의존|쓴|도움)' + _GAP.format('경험|경력|능력|역량|우대|가능|무방|자유|가이드|시스템') + r'{0,30}'
+          r'(?:(?:금지|제한|불가|불이익|탈락|감점|불합격|무효|취소|제외)(?![^.\n]{0,6}(?:없|않|환경|정책|운영))|금합|금함|금하|안 ?[됩된]|받지 ?않|(?:허용|인정)(?:하지|되지) ?않|않도록|마십시오|마세요|말아|지양|삼가)'),
+         ('본인', r'(?:본인이? ?(?:직접 ?)?작성|직접 작성해야|대필|대리 ?작성|(?:타인|제3자|다른 사람)이? ?(?:대신 ?)?작성|' + _AI + r' ?(?:(?:작성|활용|사용|이용) ?(?:여부|탐지|판별)|에 의존하지))'))
+
+
+# 막는 말이 있어도 회사의 업무나 심사 이야기일 수 있는 것
+UNSURE = re.compile(r'검토|검증|검사|표절|유사도|학습|데이터|기반|업종|고객|담당 ?업무|주요 ?업무|컨설팅')
+DOC = r'(?:자기 ?소개서|자소서|지원서)'
+MENTION = re.compile(r'[^.\n]{0,40}(?:' + _AI + r'[^.\n]{0,30}' + DOC + '|' + DOC + r'[^.\n]{0,30}' + _AI + r')[^.\n]{0,60}', re.I)
+ALLOWED = re.compile(r'가능|무방|자유|셔도|해도 (?:됩|괜찮|좋)|않으나|않지만|없습니다|우대|역량 ?검사|평가 ?방법|소개서(?:를)? ?평가')
+
+
+def unsure(line):
+    if re.search(r'적발|여부|확인되', line):
+        return False
+    clear = re.search(r'금지|금합|금함|금하|허용|인정|않도록|마십시오|마세요|말아|지양|삼가|안 ?[됩된]', line)
+    return bool(UNSURE.search(line)) or not clear and not re.search(DOC + r'|작성|서류|전형|합격|답변|응시', line)
+
+
+def writing_rule(text):
+    """작성 조건 (종류, 공고 문장). '금지': AI를 쓰지 말라고 적음. '본인': 본인이 쓰라고만 적어 뜻이 애매함."""
+    t = re.sub('[\u200b\ufeff]', '', text or '')
+    for kind, pattern in RULES:
+        for x in (re.sub(r'[^\S\n]+', ' ', t), re.sub(r'\s+', ' ', t)):  # 문장 하나만 보여주려고 줄을 먼저 지키고, 줄이 끊긴 글은 이어서 다시 본다
+            m = re.search(r'[^.·ㆍ\n]{0,30}' + pattern + r'[^.·ㆍ\n]{0,80}', x, re.I)
+            if m:
+                return '본인' if unsure(m[0]) else kind, m[0].strip()  # 분명할 때만 막고, 아니면 문장을 보여주고 고르게 한다
+    m = next((m for m in MENTION.finditer(t) if not ALLOWED.search(m[0])), None)
+    return ('본인', m[0].strip()) if m else ('', '')
+
+
+def mode(job):
+    """'초안'(써 줘도 된다) | '뼈대'(이용자가 쓴 글만) | '고르기'(이용자가 아직 안 골랐다)와 공고 문장. 저장하지 않고 볼 때마다 공고에서 다시 본다."""
+    kind, line = writing_rule(job['posting'] + '\n' + ' '.join(q['prompt'] for q in job['questions']))
+    return {'': '초안', '금지': '뼈대'}.get(kind) or job.get('choice') or '고르기', line
+
+
+CAREER_BOX = re.compile(r'경력 ?기술서|경력 ?사항|직장 ?경력|(?:회사|직장|경력|프로젝트) ?별(?!로 다른)|주요 ?수행 ?업무|담당(?:했던|한|하신)? ?업무[^.\n]{0,10}(?:기술|기재|작성|나열)')
+ESSAY = re.compile(r'배운|느낀|깨달|극복')
+PER_ORG = re.compile(r'(?:회사|직장|경력) ?(?:별(?!로 다른)|마다)')
+WHY = r'(?:이유|계기|배경|사유)'
+MOTIVE = re.compile(r'(?:지원|선택)[^.\n]{0,10}동기(?! ?부여|들)|입사[^.\n]{0,6}동기(?! ?부여|들|와|과|간|에게|가 | ?중|끼리)|(?:^|[\n.)] ?)동기(?=를? ?(?:$|쓰|써|기술|작성|서술|및))|'
+                    r'(?:지원|입사|이직)(?:한|하게 된|하는|하신|하려는|하고 싶은|를? ?희망하는)? ?' + WHY + r'|'
+                    r'(?:회사|당사|기업|직무|귀사|자사|저희)[^.\n]{0,12}(?:선택|관심|이직|여야|이어야)[^.\n]{0,8}' + WHY + r'|(?<![가-힣])왜 (?!그|이 |해당|방법)[^.\n]{0,20}(?:이어야|여야|지원|입사)')
+SECRET = re.compile(r'영업 ?비밀|기밀|비밀 ?유지')
+INSIDE = re.compile(r'세무 ?조사|통제 ?(?:항목|활동)|거래처|고객사|납품 ?단가|(?:매출|영업이익|수주)[^.\n]{0,8}\d[\d,.]* ?(?:조|억)')
 
 
 def parse_limit(text):
+    """글자수의 위쪽 제한. "500자 이상 1000자 이내"는 1000이고, 아래쪽만 적혀 있으면 모른다고 한다."""
     t = re.sub(r'(?<=\d),(?=\d{3})', '', unicodedata.normalize('NFKC', text or ''))
-    m = re.search(r'(\d{2,5})\s*(바이트|bytes?|자)', t, re.I)
-    if not m:
-        return None, 'chars'
-    if m[2] != '자':
-        return int(m[1]), 'bytes'
-    return int(m[1]), 'nospace' if re.search(r'공백\s*(?:제외|미포함|불포함)', t) else 'chars'
+    found = [(int(m[2]), 'bytes' if m[3] != '자' else 'chars') for m in re.finditer(r'(최소\s*)?(\d{2,5})\s*(바이트|bytes?|자)(?!리)(\s*이상|\s*미만\s*(?:은|일|이면|인|시|작성 ?시))?', t, re.I)
+             if not m[1] and not m[4] and not re.search(r'(?:영문|영어|최소 ?글자 ?수)[^\d]{0,6}$', t[:m.start()])]
+    if not found:
+        return None, 'bytes' if re.search(r'\d\s*(?:바이트|byte)', t, re.I) else 'chars'
+    size, unit = next((x for x in found if x[1] == 'bytes'), None) or max(found)
+    return size, 'nospace' if unit == 'chars' and re.search(r'공백\s*(?:제외|미포함|불포함)', t) else unit
 
 
 def length(text, unit):
@@ -136,11 +181,11 @@ def length(text, unit):
 
 
 # ---------- 사실 대조 ----------
-UNIT = (r'영업일|퍼센트|%p|%|년차|년간|년|개월|주간|주|일|시간|분|명|인|건|회|번|차례|배|억원|만원|천원|원|개사|개국|개|곳|점|위|등|팀|'
+UNIT = (r'영업일|분기|퍼센트|%p|%|년차|년간|년|개월|주간|주|일|시간|분|명|인|건|회|번|차례|배|억원|만원|천원|원|개사|개국|개|곳|점|위|등|팀|'
         r'종|권|편|장|대|평|kg|km|급|기|학기|학점|자리')
 SCALE = {'천': 10 ** 3, '만': 10 ** 4, '억': 10 ** 8, '조': 10 ** 12}
 SAME = {'영업일': '일', '퍼센트': '%', '년간': '년', '년차': '년', '주간': '주', '인': '명', '번': '회', '차례': '회', '억원': '원',
-        '만원': '원', '천원': '원', '개사': '곳'}
+        '만원': '원', '천원': '원', '개사': '곳', '개': '곳'}
 NUM = re.compile(r'(?<![\d.,])(\d+(?:,\d{3})*(?:\.\d+)?)\s*(조|억|만|천)?\s*(' + UNIT + r')?')
 WORD = {'한': 1, '두': 2, '세': 3, '네': 4, '다섯': 5, '여섯': 6, '일곱': 7, '여덟': 8, '아홉': 9, '열': 10, '백': 100, '천': 1000, '만': 10000,
         '수십': '수십', '수백': '수백', '수천': '수천', '수만': '수만', '수억': '수억'}
@@ -200,10 +245,10 @@ VAGUE = {'그룹', '은행', '재단', '협회', '공사', '공단', '연구소'
 # ---------- 과장과 버릇 ----------
 SHARES = ('혼자', '같이', '보조')
 SENTENCE = re.compile(r'(?<=[.!?])\s+|\n')
-NOT_CLAIM = re.compile(r'아니|아닙|아닌|않|못했|기 어렵|기는 어렵|싶|겠습니다|겠다|목표')  # 과장한 말 뒤에서 부정하거나 앞으로의 일이면 과장이 아니다
+NOT_CLAIM = re.compile(r'아니|아닙|아닌|않|못했|적[은이도]? ?없|기 어렵|기는 어렵|싶|겠습니다|겠다|목표')  # 과장한 말 뒤에서 부정하거나 앞으로의 일이면 과장이 아니다
 SOLO = re.compile(r'혼자|홀로|단독으로|독자적으로|도맡|제 힘으로')
 LEAD = re.compile(r'총괄|주도|진두지휘|이끌[어었던며고]|이끈|전담|지휘|책임자로|리더로|전면 개편')
-FIRST = re.compile(r'(?:업계|사내|회사|국내|전사|팀)?\s?(?:최초|유일|최고)(?=로|의|한|인|하)')
+FIRST = re.compile(r'(?:업계|사내|회사|국내|전사|팀)?\s?(?:최초|유일|최고)(?=로|의|한|인|하)(?!의 (?:품질|서비스|제품|가치|상품))')
 PUFF = re.compile(r'획기적|압도적|비약적|혁신적|완벽(?:하게|한|히)|대폭|눈에 띄게|크게 (?:늘|줄|높|향상|개선)|탁월|전문가|능숙|정통한|누구보다')
 TOGETHER = re.compile(r'함께|같이|공동|팀장|팀원|동료|선배|후배|부원|조원|상사|사수|담당자와|도와|도움|보조|도왔')
 HABITS = [  # (이름, 식, 한 문항에 이만큼부터 알림, 고치는 법)
@@ -286,6 +331,50 @@ def card_text(card):
     return '\n'.join(str(card.get(k) or '') for k in ('title', 'org', 'period', 'role', 'actions', 'scene', 'result', 'extra'))
 
 
+JOSA = r'(?:에서|에게|에|으로|로|이라|라)?(?:의|을|를|와|과|이|가|은|는|도|만|부터|까지|라는|처럼|보다|서는)?'
+CONSOLIDATED = re.compile(r'연결 ?(?:결산|재무|조정|대상|손익|기준)|자회사|종속(?:회사|기업)|(?:해외|현지) ?법인|법인(?:마다|별)')
+COMMON = {'대상', '라인', '한화', '당근', '현대', '토스', '신세계', '동서', '하나', '우리', '미래', '배민', '메타', '애플'}
+PLAIN = re.compile(r'(?<![가-힣])대상(?=으로|이|은|을|자|에| )')  # 회사 이름이기도 한 흔한 낱말
+EQUITY = re.compile(r'관계기업|지분법|공동기업')
+FIRM = re.compile(r'.{2,}(?:조선소|엔지니어링|홀딩스|중공업|물산|해운|제약|캐피탈|로지스틱스|인터내셔널|머티리얼즈|모빌리티|풍력)')
+
+
+def relations(job, text, facts, own=''):
+    """연결결산·자회사 이야기에 나온 회사가 정말 연결 대상인지 확인되지 않은 것. 지분율만으로 단정하지 않고 확인을 부탁한다.
+    ponytail: 그룹 이름으로 시작하거나 회사다운 끝말이 있는 한글 이름만 찾는다. 영문 이름과 별칭은 놓친다."""
+    if not CONSOLIDATED.search(text):
+        return []
+    me, group, out = flat(job['company']), flat(job.get('group')), {}
+    for m in re.finditer(r'[가-힣A-Za-z0-9&]{3,}', text):
+        raw = m[0].casefold()
+        name = re.sub(r'(?:에서는|에서|에게|에|으로|로|의|을|를|와|과|이|가|은|는|도|만|처럼)$', '', raw)
+        after, inside = text[m.end():m.end() + 12], group and raw.startswith(group) and len(name) >= len(group) + 2
+        if not inside and (not FIRM.fullmatch(name) or re.search(r'(?:데이터|소프트웨어|시스템|플랫폼|공정|설비|품질|생산|프로세스|프롬프트|리버스|플랜트)엔지니어링$|^(?:해상|육상|미래|스마트|바이오)', name) or re.match(r' ?(?:팀|부서|부문|직무|담당)|[과와]? ?(?:거래|계약|협력)', after)):
+            continue
+        if inside and re.search(r'(?:타워|빌딩|센터|호텔|몰|월드|계열사?|배|인)$', name) or re.search(r'경쟁|다투|겨루', after):
+            continue
+        if me and (flat(name) in me or not inside and me in flat(name)):  # 사업부를 붙이거나 줄여 쓴 지원 회사 자신
+            continue
+        if any(x and re.fullmatch(re.escape(x) + JOSA, raw) for x in (me, group, group + '그룹', group + '계열사')) or flat(name) in flat(own):
+            continue
+        if re.match(r'[과와]? ?(?:함께|공동)', text[m.end():]) or re.fullmatch(r'.+[과와]', raw) and re.match(r' ?(?:함께|공동)', text[m.end():]):
+            continue  # 같이 산 상대방
+        stake = next((p for n, p in job.get('stakes') or [] if name in flat(n) or flat(n) in name), None)
+        if stake is not None and stake > 50:
+            continue
+        said = [f['text'] for f in facts if name in flat(f['text']) and f.get('checked') in ('확인', '이용자', 'OpenDART')]
+        sentence = next(s for s in sentences(text) if m[0] in s)
+        equity = any(EQUITY.search(f) for f in said) or stake is not None
+        if equity and EQUITY.search(sentence):
+            continue
+        if not equity and any(re.search(r'종속|연결 ?(?:대상|자회사|실적|편입)|자회사', f) for f in said):
+            continue
+        out[name] = m[0][:len(name)], stake, equity, bool(inside or stake is not None)
+    return [(sure, '"{}"의 회사 관계 확인 필요. {} 연결결산이나 자회사의 예로 쓰려면 종속회사라는 문장이 있는 자료를 company의 facts로 넣고, 아니면 이 회사를 빼거나 관계를 사실대로 쓴다'.format(
+        shown, '지분 {:g}%로 적혀 있다.'.format(stake) if stake is not None else '관계기업(지분법)이라는 자료가 있다.' if equity else '직접 투자 목록에도, 저장한 회사 사실에도 자회사라는 근거가 없다.'))
+        for shown, stake, equity, sure in out.values()]
+
+
 def check(data, job):
     """필수 검사. (errors, warnings) 각각 [문항, 문단, 내용]."""
     errors, warnings, used = [], [], {}
@@ -299,7 +388,11 @@ def check(data, job):
         if not text.strip():
             errors.append([no, 0, '아직 쓰지 않음'])
             continue
-        warnings += [[no, 0, x] for x in habits(text, question['prompt'])]
+        if question.get('kind') != '경력기술서':  # 짧게 끊어 쓰는 칸에 자소서 버릇을 묻지 않는다
+            warnings += [[no, 0, x] for x in habits(text, question['prompt'])]
+        cited = {f for p in paragraphs for f in p['facts']}
+        for sure, x in relations(job, text, [f for k, f in facts.items() if k in cited], '\n'.join(card_text(c) for c in cards.values() if c['confirmed'])):
+            (errors if sure else warnings).append([no, 0, x])  # 그룹 회사나 출자한 회사만 막고, 이름 모양만 비슷한 것은 알려만 준다
         size, limit = length(text, question['unit']), question['limit']
         if limit and size > limit:
             errors.append([no, 0, '글자수 초과 {}/{}'.format(size, limit)])
@@ -331,16 +424,19 @@ def check(data, job):
             for value in missing_numbers(body, source):
                 errors.append([no, index, '근거에 없는 숫자 "{}"'.format(value)])
             for name in missing_names(body, source):
-                errors.append([no, index, '근거에 없는 이름 "{}"'.format(name)])
+                (warnings if name in COMMON else errors).append([no, index, '근거에 없는 이름 "{}"'.format(name)])
             known = flat(source + job['posting'])
             for word in dict.fromkeys(re.findall(r'(?<![A-Za-z0-9])[A-Za-z][A-Za-z0-9.+#]{1,}', body)):
                 if flat(word) not in known:
                     warnings.append([no, index, '근거에 없는 영문 표현 "{}"'.format(word)])
             for name in others:
-                if len(name) > 1 and flat(name) in flat(body) and flat(name) not in flat(source):
-                    errors.append([no, index, '다른 지원 회사 이름 "{}"'.format(name)])
+                if len(name) > 1 and flat(name) not in flat(source) and re.search(r'(?<![가-힣A-Za-z0-9])' + re.escape(flat(name)) + JOSA + r'(?![가-힣A-Za-z0-9])', PLAIN.sub(' ', body), re.I):
+                    (warnings if name in COMMON else errors).append([no, index, '다른 지원 회사 이름 "{}"'.format(name)])
             if '[확인 필요' in body or '[소재' in body:
                 errors.append([no, index, '채우지 않은 빈칸이 있음'])
+            inside = INSIDE.search(body)
+            if inside and SECRET.search(job['posting'] + ' '.join(q['prompt'] for q in job['questions'])):
+                warnings.append([no, index, '공고가 영업비밀을 조심하라고 했다. "{}"는 다닌 회사의 비공개 내용일 수 있으니 써도 되는지 이용자에게 묻는다'.format(inside[0])])
             bad, look = puffed(body, '\n'.join(card_text(cards[c]) for c in p['cards'] if c in cards), shares)
             errors += [[no, index, x] for x in bad]
             warnings += [[no, index, x] for x in look]

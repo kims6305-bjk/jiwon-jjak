@@ -17,12 +17,19 @@ ul li+li{margin-top:4px}
 ul li:not(.bad){color:var(--sub)}
 .badge+.meta{margin-left:8px}
 #go{width:100%}
+#rule{border-color:var(--hot)}
+#rule blockquote{margin:8px 0;padding-left:12px;border-left:3px solid var(--hot);font-weight:600}
+#rule button[aria-pressed=true]{background:var(--tint);border-color:var(--pri)}
+#rule button[aria-pressed=true]::before{content:"✓ "}
+#from{margin:0 0 12px}
 </style>
 </head>
 <body>
 <main id="form" hidden>
 <h1 id="title"></h1>
 <p class="lead">칸에서 바로 고칠 수 있어요. 저장한 글은 이 컴퓨터에 남고, AI가 이어서 볼 수 있어요.</p>
+<section id="rule" class="item" hidden></section>
+<p id="from" class="meta"></p>
 <div id="items"></div>
 <button id="go" type="button"></button>
 </main>
@@ -46,7 +53,9 @@ function refresh(b) {
   b.area.style.height = 'auto';
   b.area.style.height = b.area.scrollHeight + 2 + 'px';
   const empty = [...boxes.values()].every(x => !x.area.value.trim());
-  $('go').textContent = empty ? '이 문항으로 써 달라고 하기' : '저장하고 AI에게 전체 검사 부탁하기';
+  const wait = empty && job.mode === '고르기';
+  $('go').disabled = wait;
+  $('go').textContent = !empty ? '저장하고 AI에게 전체 검사 부탁하기' : wait ? '위에서 먼저 골라 주세요' : job.mode === '뼈대' ? '이 문항의 뼈대와 질문 받기' : '이 문항으로 써 달라고 하기';
 }
 
 const plain = x => x.replace('근거에 없는', '경험 카드나 회사 자료에 없는');
@@ -73,7 +82,7 @@ async function save(b) {
   const sent = b.area.value;
   note('저장하는 중…');
   try {
-    const r = await ask('tools/call', {name: 'answers', arguments: {job_id: job.job_id, question: b.item.n, text: sent, seen: b.item.text}});
+    const r = await ask('tools/call', {name: 'answers', arguments: {job_id: job.job_id, question: b.item.n, text: sent, seen: b.item.text, prompt: b.item.prompt}});
     if (r.isError) throw new Error(textOf(r));
     for (const item of values(r).items) { const x = boxes.get(item.n); if (x === b || !dirty(x) && x.item.text === item.text) { x.item = item; checks(x); } }
     if (b.area.value === sent) b.area.value = b.item.text;
@@ -87,12 +96,37 @@ async function save(b) {
   }
 }
 
+// 본인이 쓰라는 공고: 문장을 그대로 보여주고 이용자가 고른다. AI를 금지한 공고는 고를 수 없다
+function rule() {
+  $('rule').hidden = !job.rule;
+  if (!job.rule) return;
+  const pick = (choice, on) => { const b = el('button', {type: 'button', className: 'plain', textContent: choice}); b.setAttribute('aria-pressed', on); b.addEventListener('click', () => choose(choice)); return b; };
+  $('rule').replaceChildren(el('h2', {textContent: job.banned ? 'AI로 쓰지 말라는 공고예요' : '작성 조건을 먼저 확인해 주세요'}), el('blockquote', {textContent: job.rule}),
+    el('p', {className: 'meta', textContent: job.banned ? '초안은 쓰지 않고 뼈대와 질문만 드려요. 직접 쓴 글은 여기서 똑같이 검사하고 면접까지 준비할 수 있어요.' : 'AI 초안도 안 된다는 뜻인지는 분명하지 않아요. 초안을 받아도 제출 전에 직접 읽고 고쳐 주세요. 확실히 하려면 채용팀에 물어보세요.'}),
+    ...(job.banned ? [] : [el('div', {className: 'bar'}, pick('초안 받기', job.mode === '초안'), pick('뼈대만 받기', job.mode === '뼈대'))]));
+}
+
+async function choose(choice) {
+  if (!await saveAll()) return;
+  note('저장하는 중…');
+  try {
+    const r = await ask('tools/call', {name: 'answers', arguments: {job_id: job.job_id, choice, reply: '카드에서 누름: ' + choice}});
+    if (r.isError) throw new Error(textOf(r));
+    result(r);
+    $('rule').querySelector('[aria-pressed=true]').focus();
+    note('');
+  } catch (err) { note('저장하지 못했어요. ' + (err.message || ''), true); }
+}
+
+const saveAll = async () => { for (const b of boxes.values()) if (dirty(b) && !await save(b)) return false; return true; };
+leave = saveAll;
+
 $('go').addEventListener('click', async () => {
   $('go').disabled = true;
   const changed = [];
   for (const b of boxes.values()) if (dirty(b)) { if (!await save(b)) { $('go').disabled = false; return; } changed.push(b.item.n); }
   const empty = [...boxes.values()].every(b => !b.item.text);
-  const text = empty ? `${job.company} 자소서(${job.job_id})를 이 문항으로 써 주세요.` : `문항 카드(${job.job_id})${changed.length ? `에서 ${changed.join(', ')}번을 고쳤어요. 내용을` : ' 내용을'} 다시 읽고 검사해 주세요.`;
+  const text = empty ? job.mode === '뼈대' ? `${job.company} 자소서(${job.job_id})의 문항별 뼈대와 질문을 주세요. 글은 제가 쓸게요.` : `${job.company} 자소서(${job.job_id})를 이 문항으로 써 주세요.` : `문항 카드(${job.job_id})${changed.length ? `에서 ${changed.join(', ')}번을 고쳤어요. 내용을` : ' 내용을'} 다시 읽고 검사해 주세요.`;
   await tell(text);
   $('go').disabled = false;
 });
@@ -115,9 +149,11 @@ function result(r) {
     b.copy.addEventListener('click', () => copy(b));
     b.save.addEventListener('click', () => save(b));
     boxes.set(item.n, b);
-    $('items').append(el('section', {className: 'item'}, el('h2', {}, el('label', {htmlFor: id, textContent: /^\s*\d+[.)]/.test(item.prompt) ? item.prompt : `${item.n}. ${item.prompt}`})), b.area, el('div', {className: 'bar'}, b.count, b.copy, b.save), b.state));
+    $('items').append(el('section', {className: 'item'}, ...(item.kind === '경력기술서' ? [el('span', {className: 'badge', textContent: '경력기술서 칸 · 결과부터 짧게'})] : []), el('h2', {}, el('label', {htmlFor: id, textContent: /^\s*\d+[.)]/.test(item.prompt) ? item.prompt : `${item.n}. ${item.prompt}`})), b.area, el('div', {className: 'bar'}, b.count, b.copy, b.save), b.state));
     checks(b);
   }
+  rule();
+  $('from').textContent = `글의 재료: "맞아요"를 누른 경험 ${job.cards}개와 확인한 회사 자료. 폴더의 파일을 그대로 옮기지 않아요.`;
   boxes.forEach(refresh);
   note('');
 }

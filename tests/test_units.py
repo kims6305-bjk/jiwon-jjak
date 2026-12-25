@@ -37,11 +37,9 @@ def test_limits():
     assert [core.length('가 a', u) for u in ('chars', 'nospace', 'bytes')] == [3, 2, 4]
 
 
-def test_self_written():
-    assert core.self_written_only('ㆍ입사지원서는 반드시 본인이 작성하여 주시기 바랍니다')
-    assert core.self_written_only('지원서는 \u200b본인이 직접 작성해야 하며')
-    assert core.self_written_only('생성형 AI를 활용한 작성은 불이익이 있을 수 있습니다')
-    assert not core.self_written_only('AI 마케팅 회사입니다. 재무제표를 직접 작성한 경험')
+def test_writing_rule_quote():
+    assert core.writing_rule('결산 담당\nㆍ입사지원서는 반드시 본인이 작성하여 주시기 바랍니다\n마감 상시') == ('본인', '입사지원서는 반드시 본인이 작성하여 주시기 바랍니다')  # 그 문장만
+    assert core.writing_rule('지원서는 \u200b본인이\n직접 작성해야 하며')[0] == '본인'  # 줄이 끊긴 글
 
 
 @pytest.mark.parametrize('text,evidence,missing', [
