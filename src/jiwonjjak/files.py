@@ -298,10 +298,20 @@ def export_career(path, doc, headline, sections):
             _put(out.add_paragraph(), s['role'], 9.5, SOFT, before=8, indent=.5).paragraph_format.keep_with_next = True
         for item in s['items']:
             _put(out.add_paragraph(), item['title'], 10.5, INK, True, 9, 4, .5).paragraph_format.keep_with_next = True
-            for line in item['lines']:
+            for n, line in enumerate(item['lines'], 1):
                 p = _put(_put(out.add_paragraph(), '•\t', 10, '4D9A3F', True, 0, 2, .9), line, 10)
-                p.paragraph_format.first_line_indent, p.paragraph_format.line_spacing = Cm(-.4), 1.1
+                p.paragraph_format.first_line_indent, p.paragraph_format.line_spacing = Cm(-.4), 1
+                p.paragraph_format.keep_with_next = n < len(item['lines'])  # 한 업무를 두 쪽으로 가르지 않는다
                 p.paragraph_format.tab_stops.add_tab_stop(Cm(.9))
+    # 이 표시가 없으면 워드가 옛 문서로 보고 표를 칸 여백만큼 왼쪽으로 민다
+    compat = out.settings.element.find(qn('w:compat'))
+    if compat is None:
+        compat = OxmlElement('w:compat')
+        out.settings.element.insert_element_before(compat, 'w:docVars', 'w:rsids', 'm:mathPr', 'w:themeFontLang', 'w:clrSchemeMapping', 'w:shapeDefaults', 'w:decimalSymbol', 'w:listSeparator')
+    mode = OxmlElement('w:compatSetting')
+    for k, v in (('name', 'compatibilityMode'), ('uri', 'http://schemas.microsoft.com/office/word'), ('val', '15')):
+        mode.set(qn('w:' + k), v)
+    compat.append(mode)
     out.save(path)
 
 

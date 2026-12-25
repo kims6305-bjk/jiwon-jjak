@@ -106,7 +106,7 @@ def test_whole_flow(tmp_path):
     async def run():
         async with Client(server(tmp_path)) as c:
             names = {t.name for t in (await c.list_tools()).tools}
-            assert names == {'start', 'set_conditions', 'import_documents', 'profile', 'experience_cards', 'search_jobs', 'job_cards', 'add_job', 'company', 'check_draft', 'answers', 'career_doc', 'interview_prep', 'interview_cards', 'export', 'delete'}
+            assert names == {'start', 'set_conditions', 'import_documents', 'profile', 'experience_cards', 'search_jobs', 'job_cards', 'add_job', 'match_job', 'company', 'check_draft', 'answers', 'career_doc', 'interview_prep', 'interview_cards', 'export', 'delete'}
             hints = {t.name: t.annotations for t in (await c.list_tools()).tools}
             assert [n for n, h in hints.items() if h.destructive_hint] == ['delete']  # 나머지는 항상 허용해도 지워지지 않는다
             assert '항상 허용' in await call(c, 'start')
@@ -211,6 +211,7 @@ def test_career_and_interview(tmp_path):
                               highlights=[{'value': '9일 → 6일', 'label': '월 결산 기간', 'cards': ['E1']}])
             assert '필수 검사 통과' in text and '안 쓴 카드' not in text, text
             path = Path((await call(c, 'export', what='경력기술서')).splitlines()[0].removeprefix('저장함: '))
+            assert 'compatibilityMode' in Document(path).settings.element.xml  # 없으면 진짜 워드에서 머리 띠가 왼쪽으로 밀린다
             body = files.read(path)
             assert body.index('가온식품') < body.index('나온물류') and '총 경력' not in body and '전산세무 1급' in body and '9일 → 6일' in body  # 최근 경력이 먼저
             await call(c, 'set_conditions', conditions={'kind': '경력', 'role': '회계', 'total_years': core.worked_months([old, good]) // 12, 'total_months': core.worked_months([old, good]) % 12, 'role_years': 5})
@@ -240,4 +241,41 @@ def test_career_and_interview(tmp_path):
             assert fine in [x['answer'] for x in now(await call(c, 'interview_cards', job_id='J1'))]  # 질문을 바꿔도 쓴 답은 남는다
             path = Path((await call(c, 'export', job_id='J1', what='면접 준비')).splitlines()[0].removeprefix('저장함: '))
             assert '내 답변: ' + fine in '\n'.join(p.text for p in Document(path).paragraphs)
+    asyncio.run(run())
+
+
+def test_match_and_jot(tmp_path):
+    async def run():
+        async with Client(server(tmp_path)) as c:
+            text = await call(c, 'profile', action='jot', cards=[{'title': '결산 하루 단축', 'result': '월 결산을 하루 줄임, 010-1234-5678'}])
+            assert '적어 둠(확인 전): E1' in text and text.count('?') == 1 and '직접 한 일' in text  # 질문은 하나만
+            got = await call(c, 'profile', action='get', ids=['E1'])
+            assert '한마디 메모 20' in got and '010-1234' not in got
+            text = await call(c, 'profile', action='jot', cards=[{'id': 'E1', 'title': '결산 하루 단축', 'actions': '대사표를 만듦', 'result': '월 결산을 하루 줄임'}])
+            assert '?' not in text  # 답을 받은 뒤에는 더 묻지 않는다
+
+            await call(c, 'profile', action='jot', cards=[{'id': 'E1', 'title': '결산 하루 단축', 'scene': '구매팀이 싫어함'}])
+            got = await call(c, 'profile', action='get', ids=['E1'])
+            assert '한마디 메모 20' in got and '대사표' in got and '월 결산을 하루' in got  # 빠뜨린 칸이 지워지지 않는다
+
+            await call(c, 'add_job', company='라온정밀', title='회계')
+            await call(c, 'match_job', ok=False, job_id='J1')  # 본문이 없다
+            await call(c, 'add_job', job_id='J1', posting='담당업무: 월 결산\n자격요건: 연결결산 경험, 전산세무 1급\n우대: 영어 회의')
+            assert '연결결산 경험' in await call(c, 'match_job', job_id='J1')
+            close, group, cert = ({'text': t, 'state': s, 'kind': k} for t, s, k in (('월 결산', '있음', '업무'), ('연결결산 경험', '모름', '필수'), ('전산세무 1급', '모름', '필수')))
+            await call(c, 'match_job', ok=False, job_id='J1', items=[{'text': '토익 900점', 'state': '모름'}])  # 공고에 없는 요건
+            await call(c, 'match_job', ok=False, job_id='J1', items=[close])  # 카드 없이 있음
+            await call(c, 'match_job', ok=False, job_id='J1', items=[{**group, 'state': '없음'}])  # 묻지 않고 없음
+            text = await call(c, 'match_job', job_id='J1', items=[{**close, 'cards': ['E1']}, group, cert])
+            assert '업무 · 카드 확인 전: 월 결산 (E1' in text and '하나만' in text and '"연결결산 경험" (남은 질문 2개' in text
+            text = await call(c, 'match_job', job_id='J1', items=[{**group, 'state': '없음', 'reply': '해 본 적 없어요'}])
+            assert '없음: 연결결산 경험' in text and '"전산세무 1급" (남은 질문 1개' in text
+            await call(c, 'profile', action='save', cards=[{'title': '전산세무 1급 취득', 'extra': '전산세무 1급'}])
+            text = await call(c, 'match_job', job_id='J1', items=[{**cert, 'state': '있음', 'cards': ['E2']}, group])  # 모름은 받은 답을 지우지 않는다
+            assert '없음: 연결결산 경험' in text and 'experience_cards(ids=["E1", "E2"])' in text
+            await call(c, 'profile', action='confirm', ids=['E1', 'E2'], user_reply='맞아요')
+            assert '필수 · 있음: 전산세무 1급' in await call(c, 'match_job', job_id='J1')
+            assert '연결결산 경험(없음)' in await call(c, 'interview_prep', job_id='J1')
+            await call(c, 'delete', card_ids=['E2'])
+            assert '필수 · 모름: 전산세무 1급' in await call(c, 'match_job', job_id='J1')  # 근거가 사라지면 다시 모름
     asyncio.run(run())

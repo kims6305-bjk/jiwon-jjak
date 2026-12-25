@@ -69,14 +69,18 @@ You don't need to install Python. Claude warns that the developer is unverified,
 
 **Windows 11:** Smart App Control blocks it. PCs with that feature on are not supported yet; please don't turn it off just for this.
 
-### Claude Code, Codex
+### Claude Code, Codex, Hermes, OpenClaw
 
 Install [uv](https://docs.astral.sh/uv/) first.
 
 ```
 claude mcp add -s user jiwon-jjak -- uvx jiwon-jjak@latest
 codex mcp add jiwon-jjak -- uvx jiwon-jjak@latest
+hermes mcp add jiwon-jjak -- uvx jiwon-jjak@latest
+openclaw mcp add jiwon-jjak --command uvx --arg jiwon-jjak@latest
 ```
+
+Use the one line for your app. Press Enter when Hermes asks whether to enable all tools. In a terminal or messenger it asks in text instead of showing cards. Apps on the same computer share the same saved data.
 
 This also checks for a new version at every start. To run offline, use `uvx --offline jiwon-jjak` instead.
 
@@ -102,15 +106,19 @@ mkdir -p ~/.claude/skills/jiwon-jjak ~/.agents/skills/jiwon-jjak
 curl -fsSL https://raw.githubusercontent.com/kims6305-bjk/jiwon-jjak/main/src/jiwonjjak/skill/SKILL.md | tee ~/.claude/skills/jiwon-jjak/SKILL.md > ~/.agents/skills/jiwon-jjak/SKILL.md
 ```
 
+OpenClaw reads `~/.agents/skills` too. For Hermes, also put the file at `~/.hermes/skills/jiwon-jjak/SKILL.md`.
+
 ## Steps
 
 1. **Criteria:** entry-level or experienced, role, years, region, company size, listed or not.
 2. **Files (optional):** put a résumé in the `지원서짝꿍/내 파일` folder. Word, Excel, PDF and Hangul (HWP, HWPX) work.
 3. **Experience cards:** say what was yours, what got stuck and what you decided. Specific answers make better letters. Then review each card and mark it right, fix it, or leave it out. Only cards you confirm are used.
 4. **Pick an opening** from the list, or give the link or text of one you found.
+   It compares the requirements with your experience and asks about the gaps one at a time.
 5. **Paste the questions.** Copy them from the application site exactly as shown, including the length limits. Each question gets its own box with a live character count, an edit field and a copy button. After research, drafting, checking and scoring, a Word file is saved in `지원서짝꿍/완성본`. You submit it yourself.
 6. **Career history (when needed):** say "경력기술서 써줘". It groups confirmed experience by employer and saves a Word file. Name and contact lines are left blank for you.
 7. **Interview practice (when needed):** say "면접 준비 도와줘". It asks likely follow-up questions about your letter and flags numbers or roles in your answers that differ from it. It does not write answers for you.
+8. **Note wins as they happen:** say "오늘 결산 하루 줄였어, 경험으로 적어줘" and it is saved as a card to confirm later.
 
 ## Keys (optional)
 

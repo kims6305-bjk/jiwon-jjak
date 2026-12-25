@@ -413,6 +413,19 @@ def worked_months(sections):
     return len(seen)
 
 
+def match_rows(data, job):
+    """공고 요건별 지금 상태. 카드가 지워지거나 공고가 바뀌면 저장된 판단을 그대로 믿지 않는다."""
+    out, posting = [], flat(job['posting'])
+    for row in job.get('match', []):
+        if flat(row['text']) not in posting:
+            continue
+        have, state = [c for c in row['cards'] if c in data['cards'] and not data['cards'][c].get('unused')], row['state']
+        if state in ('있음', '비슷함'):
+            state = '모름' if not have else state if any(data['cards'][c]['confirmed'] for c in have) else '카드 확인 전'
+        out.append({**row, 'cards': have, 'state': state})
+    return sorted(out, key=lambda r: r['kind'] != '필수')
+
+
 def answer_gaps(data, job, item):
     """면접 답변이 자소서나 경험 카드와 다른 곳. 이용자가 한 말이라 틀렸다고 하지 않고 확인만 부탁한다."""
     cards = {k: c for k, c in data['cards'].items() if c['confirmed']}

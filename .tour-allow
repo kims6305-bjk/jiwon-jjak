@@ -16,3 +16,9 @@ gasang.lee@example.com
 10.0.0.1
 192.168.0.1
 100.100.1.1
+# 설명서의 설치법에 나오는 앱 이름 (설명서에서만 허용한다. scripts/jiwonjjak_public.py)
+.hermes
+Hermes
+hermes
+OpenClaw
+openclaw
