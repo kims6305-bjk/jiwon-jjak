@@ -266,6 +266,14 @@ def test_find_original(monkeypatch):
     assert '현대모비스' in server.search_jobs(company='현대모비스', title='연구직 신입')
 
 
+def test_company_only_shows_every_job(monkeypatch):
+    seed(monkeypatch, [row('현대캐피탈', '채용 {}번'.format(i), 'https://a.com/{}'.format(i)) for i in range(23)] + [row('한화오션', '회계', 'https://b.com/1')])
+    first, rest = (server.search_jobs(company='현대캐피탈', skip=n) for n in (0, 20))
+    assert '공고 23건' in first and 'skip=20' in first and '%' not in first and '한화오션' not in first
+    assert first.count('https://a.com/') == 20 and rest.count('https://a.com/') == 3
+    assert '찾지 못했다' in server.search_jobs(company='없는회사')
+
+
 def test_email_is_not_an_ai_ban():
     assert not core.self_written_only('우편, 방문 접수 및 E-mail을 통한 지원서 제출은 불가합니다')
     assert core.self_written_only('생성형 AI를 사용한 지원서는 불이익이 있습니다') and core.self_written_only('지원서는 본인이 직접 작성해야 하며')

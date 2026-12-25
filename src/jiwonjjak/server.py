@@ -474,7 +474,7 @@ def describe_job(data, job_id, job):
 @tool('공고 찾기', web=True)
 def search_jobs(keywords: list[str] | None = None, pick: list[str] | None = None, company: str = '', title: str = '',
                 skip: int = 0, refresh: bool = False, watch_url: str = ''):
-    """대기업 그룹·계열사 채용 사이트와 공식 API에서 저장한 조건에 맞는 공고를 찾는다. keywords: 희망 직무와 같은 뜻의 말 2~5개(예: 회계, 결산, 재무회계). pick: 이용자가 고른 공고 번호를 최대 3개 넣으면 본문을 읽고 저장한다. company와 title: 카페나 링크드인에서 본 공고의 회사명과 제목으로 원래 공고를 찾는다. watch_url과 company: 관심 회사 채용 주소를 등록한다. skip: 다음 줄부터 더 보기."""
+    """대기업 그룹·계열사 채용 사이트와 공식 API에서 저장한 조건에 맞는 공고를 찾는다. keywords: 희망 직무와 같은 뜻의 말 2~5개(예: 회계, 결산, 재무회계). pick: 이용자가 고른 공고 번호를 최대 3개 넣으면 본문을 읽고 저장한다. company와 title: 카페나 링크드인에서 본 공고의 회사명과 제목으로 원래 공고를 찾는다. company만 넣으면 그 회사 공고를 모두 보여준다. watch_url과 company: 관심 회사 채용 주소를 등록한다. skip: 다음 줄부터 더 보기."""
     data = core.load()
     cond = data['conditions']
     if pick:
@@ -498,7 +498,12 @@ def search_jobs(keywords: list[str] | None = None, pick: list[str] | None = None
     bad = ['{}({})'.format(k, v['error']) for k, v in found['sources'].items() if v['error']]
     if company:
         hits = jobs.find(found, company, title)
-        good = [x for x in hits if x[0] >= 0.6] if title else hits
+        if hits and not title:
+            rest = len(hits) - skip - jobs.SHOW
+            return '\n'.join([NOTE.strip(), '{} 공고 {}건. 저장한 조건으로 거르지 않았으니 경력과 지역이 맞는지 같이 알려 준다'.format(company, len(hits))]
+                             + [jobs.line(r) for _, r in hits[skip:skip + jobs.SHOW]]
+                             + (['(더 있음 {}건: skip={})'.format(rest, skip + jobs.SHOW)] if rest > 0 else []))
+        good = [x for x in hits if x[0] >= 0.6]
         out = ['비슷한 순서'] + ['{:.0%} | {}'.format(s, jobs.line(r)) for s, r in good[:5]] if good else [
             '원래 공고를 찾지 못했다. 이용자에게 공고 내용을 붙여넣거나 화면을 캡처해 달라고 한다.']
         if not good:
