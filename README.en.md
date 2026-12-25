@@ -112,7 +112,7 @@ OpenClaw reads `~/.agents/skills` too. For Hermes, also put the file at `~/.herm
 
 ## Steps
 
-1. **Criteria:** entry-level or experienced, role, years, region, company size, listed or not.
+1. **Criteria:** entry-level or experienced, role, years, region, contract type, company size, listed or not.
 2. **Files (optional):** put a résumé in the `지원서짝꿍/내 파일` folder. Word, Excel, PDF and Hangul (HWP, HWPX) work.
 3. **Experience cards:** say what was yours, what got stuck and what you decided. Specific answers make better letters. Then review each card and mark it right, fix it, or leave it out. Only cards you confirm are used.
 4. **Pick an opening** from the list, or give the link or text of one you found.
@@ -121,6 +121,8 @@ OpenClaw reads `~/.agents/skills` too. For Hermes, also put the file at `~/.herm
 6. **Career history (when needed):** say "경력기술서 써줘". It groups confirmed experience by employer and saves a Word file. Name and contact lines are left blank for you.
 7. **Interview practice (when needed):** say "면접 준비 도와줘". It asks likely follow-up questions about your letter and flags numbers or roles in your answers that differ from it. It does not write answers for you.
 8. **Note wins as they happen:** say "오늘 결산 하루 줄였어, 경험으로 적어줘" and it is saved as a card to confirm later.
+
+Every step tells you where you are and what comes next, so you can ask about something else or close the app and pick up where you left off.
 
 ## Keys (optional)
 
@@ -156,7 +158,7 @@ Terms change. Site operators who want to be removed can open an [issue](https://
 
 ## Limits
 
-- What is needed to organize files and write goes **to the AI provider you use.** ID numbers, phone numbers, emails, addresses and account numbers are masked, but some may be missed. Leave out confidential company figures and client names.
+- What is needed to organize files and write goes **to the AI provider you use.** ID numbers, phone numbers, emails and account numbers are masked, but some may be missed. Home addresses are masked only when read from a file, so don't type yours into the chat or a card. Leave out confidential company figures and client names.
 - The AI can add a plausible reason you never gave. **Read the result yourself.**
 - Scores show what to fix. They are not your chance of passing.
 - This is a personal project, not affiliated with any employer, career site, Anthropic or OpenAI.
@@ -174,7 +176,7 @@ uv run python tests/bundle_run.py dist/jiwon-jjak.mcpb    # test as a first inst
 uv run python tests/ai_run.py <new folder>                # full run with a real AI (Claude CLI, uses tokens)
 ```
 
-To release, raise the version in `pyproject.toml` and publish a GitHub release. It reaches PyPI after the maintainer approves.
+To release, raise the version in `pyproject.toml` and publish a GitHub release. It reaches PyPI once the tests pass.
 
 ## License
 
