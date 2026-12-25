@@ -239,3 +239,26 @@ def test_answer_first():
     assert core.habits(late, '지원한 이유를 쓰시오') == []
     assert core.habits('2023년 3월에 양식을 바꿨습니다. 결산이 5일로 줄었습니다.', '개선한 경험') != []  # 날짜는 결과가 아니다
     assert core.habits('양식을 바꿔 부서 자료를 한 번에 받았습니다. 2023년에 한 일입니다.', '개선한 경험') == []  # 숫자 없는 경험
+
+
+def test_business_days_are_days():
+    assert core.missing_numbers('8일에서 5일로', '8영업일에서 5영업일로') == []
+    assert core.missing_numbers('8영업일에서 4영업일로', '8일에서 5일로') == ['4영업일']
+
+
+def test_latest_career_first():
+    order = ['2018.01~2020.12', '2024.02 ~ 현재', '2021년~2023년 6월', '']
+    assert sorted(order, key=core.latest, reverse=True) == ['2024.02 ~ 현재', '2021년~2023년 6월', '2018.01~2020.12', '']
+
+
+def test_count_after_year_is_not_a_month():
+    card = '감사 지적 2024년 2건에서 2025년 0건'
+    assert core.missing_numbers('2건 → 0건', card) == []
+    assert core.missing_numbers('2024년 5건을 줄였습니다', card) == ['5건']  # 예전에는 5월로 읽어 놓쳤다
+    assert core.missing_numbers('2024년 3월', '2024.03~2025.02') == []
+
+
+def test_worked_months():
+    at = lambda *p: core.worked_months([{'period': x} for x in p])
+    assert at('2020.01~2020.12', '2021.01 ~ 2021.06') == 18 and at('2020.01~2020.12', '2020.07~2021.06') == 18  # 겹치면 한 번만
+    assert at('2020년~2021년') is None and at('') is None

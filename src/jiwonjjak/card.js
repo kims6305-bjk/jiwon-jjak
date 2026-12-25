@@ -5,7 +5,24 @@ const post = m => parent.postMessage({jsonrpc: '2.0', ...m}, '*');
 const ask = (method, params) => new Promise((ok, no) => { const id = nextId++; waiting.set(id, [ok, no]); post({id, method, params}); });
 const note = (text, bad) => { $('note').textContent = text; $('note').className = bad ? 'bad' : ''; };
 const textOf = r => ((r && r.content) || []).map(c => c.text || '').join('\n');
+const values = r => { const t = textOf(r), i = t.indexOf('\n현재값: '); return i < 0 ? null : JSON.parse(t.slice(i + 6)); };
 const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+
+// 이용자가 누른 것을 채팅으로 알린다. 앱이 막으면 직접 말할 문장을 보여준다
+async function tell(text) {
+  try {
+    const r = await ask('ui/message', {role: 'user', content: [{type: 'text', text}]});
+    if (r && r.isError) throw new Error();
+    note('채팅으로 보냈어요.');
+  } catch { note(`채팅에 이렇게 말해 주세요: "${text}"`); }
+}
+
+// 위쪽 초록 띠: 다섯 단계 가운데 지금 어디인지와 제목. 끝난 단계인지는 카드가 알 수 없어 표시하지 않는다
+const steps = now => $('form').prepend(el('div', {className: 'hero'}, el('ol', {id: 'steps'}, ...['조건', '경험', '공고', '자소서', '면접'].map((x, i) => {
+  const li = el('li', {textContent: `${i + 1} ${x}`});
+  if (i === now) li.setAttribute('aria-current', 'step');
+  return li;
+})), ...$('form').querySelectorAll('h1,.lead')));
 
 function theme(c) {
   if (!c) return;

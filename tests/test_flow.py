@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 from docx import Document
+from jiwonjjak import core, files
 from mcp import Client
 from mcp.client import advertise
 from mcp.client.stdio import StdioServerParameters
@@ -105,7 +106,7 @@ def test_whole_flow(tmp_path):
     async def run():
         async with Client(server(tmp_path)) as c:
             names = {t.name for t in (await c.list_tools()).tools}
-            assert names == {'start', 'set_conditions', 'import_documents', 'profile', 'search_jobs', 'add_job', 'company', 'check_draft', 'answers', 'export', 'delete'}
+            assert names == {'start', 'set_conditions', 'import_documents', 'profile', 'experience_cards', 'search_jobs', 'job_cards', 'add_job', 'company', 'check_draft', 'answers', 'career_doc', 'interview_prep', 'interview_cards', 'export', 'delete'}
             hints = {t.name: t.annotations for t in (await c.list_tools()).tools}
             assert [n for n, h in hints.items() if h.destructive_hint] == ['delete']  # 나머지는 항상 허용해도 지워지지 않는다
             assert '항상 허용' in await call(c, 'start')
@@ -131,6 +132,12 @@ def test_whole_flow(tmp_path):
             assert '몫: 안 물어봄' in await call(c, 'profile', action='get', ids=['E1'])
             assert '010-1234' not in await call(c, 'profile', action='get', ids=['E1'])
             await call(c, 'profile', ok=False, action='confirm', ids=['E1'])
+            shown = await call(c, 'experience_cards', ids=['E2'])
+            mark = json.loads(shown.split('\n현재값: ')[1])['items'][0]['mark']
+            assert '카드를 띄우지 못한다' in shown and '010-1234' not in shown
+            await call(c, 'experience_cards', ok=False, ids=['E2'], reply='맞아요', seen='본 적 없음')  # 못 본 내용은 확인되지 않는다
+            assert '쓰지 않음' in await call(c, 'experience_cards', ids=['E2'], reply='쓰지 마세요', seen=mark)
+            assert '쓰지 않음 1' in await call(c, 'start') and '(쓰지 않음) 축제' in await call(c, 'profile', action='list')
             await call(c, 'profile', action='save', cards=[{'title': '지울 카드'}])
             await call(c, 'delete', ok=False, card_ids=['E9'])
             assert 'E3' in await call(c, 'delete', card_ids=['E3']) and '지울 카드' not in await call(c, 'profile', action='list')
@@ -172,4 +179,65 @@ def test_whole_flow(tmp_path):
             assert '조건: 신입' in await call(c, 'start')
             await call(c, 'delete', everything=True, user_reply='네 전부 지워주세요')
             assert '조건: 없음' in await call(c, 'start') and not path.exists() and (folder / '이력서.docx').exists()
+    asyncio.run(run())
+
+
+def test_career_and_interview(tmp_path):
+    """경력기술서와 면접 준비. 카드에 없는 내용을 잡고, 이용자가 고친 파일과 답을 지우지 않는다."""
+    async def run():
+        async with Client(server(tmp_path)) as c:
+            await call(c, 'career_doc', ok=False)
+            await call(c, 'set_conditions', conditions={'kind': '경력', 'role': '회계', 'total_years': 5, 'total_months': 8, 'role_years': 5})
+            await call(c, 'profile', action='save', cards=[
+                {'title': '월 결산 단축', 'org': '가온식품', 'period': '2023.03~현재', 'role': '재무팀 결산 담당', 'share': '같이', 'actions': '팀장과 부서별 마감일을 정했다', 'scene': '전표가 늦었다', 'result': '9일에서 6일로 단축'},
+                {'title': '재고 실사', 'org': '나온물류', 'period': '2020.01~2023.02', 'role': '회계 담당', 'share': '혼자', 'actions': '창고 3곳을 확인했다', 'scene': '품목명이 달랐다', 'result': '차이 42건의 원인을 찾음'},
+                {'title': '전산세무 1급', 'extra': '전산세무 1급, 더존 iCUBE'}])
+            assert '확인된 경험 카드가 없다' in await call(c, 'career_doc', ok=False)
+            await call(c, 'profile', action='confirm', ids=['E1', 'E2', 'E3'], user_reply='맞아요')
+            text = await call(c, 'career_doc')
+            assert '## 가온식품' in text and '# 경력기술서' in text
+            old = {'org': '나온물류', 'period': '2020.01~2023.02', 'role': '회계 담당', 'items': [{'title': '재고 실사 차이 정리', 'lines': ['창고 3곳의 차이 42건 원인 확인'], 'cards': ['E2']}]}
+            bad = {'org': '가온식품', 'period': '2021.03~현재', 'role': '재무팀 총괄', 'items': [{'title': '월 결산 단축', 'lines': ['월 결산을 9일에서 5일로 단축'], 'cards': ['E1']}]}
+            text = await call(c, 'career_doc', sections=[old, bad])
+            for want in ('2021.03', '"총괄"', '"5일"', '같이 한 일인데', '안 쓴 카드: E3'):
+                assert want in text, (want, text)
+            assert '나온물류' not in text.split('[살펴볼 것]')[0]
+            assert '검사를 통과하지 못했다' in await call(c, 'export', ok=False, what='경력기술서')
+            assert '카드에 없는 회사' in await call(c, 'career_doc', sections=[{**old, 'org': '다온전자'}])
+            text = await call(c, 'career_doc', highlights=[{'value': '9일 → 4일', 'label': '월 결산 기간', 'cards': ['E1']}, {'value': '1급', 'label': '전산세무', 'cards': ['E3']}])
+            assert '큰 숫자: 카드에 없는 내용 "4일"' in text and '"1급"의 자세한 내용이' in text
+            good = {**bad, 'period': '2023.03~현재', 'role': '재무팀 결산 담당', 'items': [{'title': '월 결산 단축', 'lines': ['팀장과 함께 월 결산을 9일에서 6일로 단축'], 'cards': ['E1']}]}
+            text = await call(c, 'career_doc', restart=True, sections=[old, good], skills={'lines': ['전산세무 1급', '더존 iCUBE'], 'cards': ['E3']},
+                              highlights=[{'value': '9일 → 6일', 'label': '월 결산 기간', 'cards': ['E1']}])
+            assert '필수 검사 통과' in text and '안 쓴 카드' not in text, text
+            path = Path((await call(c, 'export', what='경력기술서')).splitlines()[0].removeprefix('저장함: '))
+            body = files.read(path)
+            assert body.index('가온식품') < body.index('나온물류') and '총 경력' not in body and '전산세무 1급' in body and '9일 → 6일' in body  # 최근 경력이 먼저
+            await call(c, 'set_conditions', conditions={'kind': '경력', 'role': '회계', 'total_years': core.worked_months([old, good]) // 12, 'total_months': core.worked_months([old, good]) % 12, 'role_years': 5})
+            path.write_text('이용자가 고친 파일')
+            again = Path((await call(c, 'export', what='경력기술서')).splitlines()[0].removeprefix('저장함: '))
+            assert again != path and path.read_text() == '이용자가 고친 파일' and '총 경력' in files.read(again)  # 기간과 맞을 때만 적는다
+
+            await call(c, 'add_job', company='라온유통', title='회계 경력', posting='결산 담당\n지원서는 본인이 직접 작성해야 합니다', questions=[{'prompt': '개선 경험 (300자)'}])
+            assert '직접 쓰라는' in await call(c, 'career_doc', ok=False, job_id='J1', sections=[old])
+            await call(c, 'check_draft', job_id='J1', written_by_user=True, paragraphs=[{'question': 1, 'n': 1, 'text': '팀장과 함께 월 결산을 9일에서 6일로 줄였습니다.', 'cards': ['E1']}])
+            text = await call(c, 'interview_prep', job_id='J1')
+            assert '9일에서 6일로 줄였습니다' in text and '# 면접 준비' in text
+            await call(c, 'interview_cards', ok=False, job_id='J1')
+            q = {'text': '9일에서 6일로 줄었다는 기준은 무엇인가요?', 'why': '숫자를 직접 셌는지 본다', 'points': ['부서별 마감일을 정함'], 'cards': ['E1']}
+            text = await call(c, 'interview_prep', ok=False, job_id='J1', questions=[{**q, 'points': ['비용 30% 절감']}, {**q, 'text': '줄어든 3일은 어디서 나왔나요?'}])
+            assert '질문 1: 30%' in text and '질문 2: 3일' in text  # 한 번에 모두 알려 준다
+            two = {'text': '전표가 늦을 때 왜 그 방법을 골랐나요?', 'cards': ['E1']}
+            assert '아직 묻지 않은 것: 9일, 6일' in await call(c, 'interview_prep', job_id='J1', questions=[two])
+            await call(c, 'interview_prep', job_id='J1', questions=[q, two])
+            now = lambda t: json.loads(t.split('\n현재값: ')[1])['items']
+            item = now(await call(c, 'interview_cards', job_id='J1', question=1, answer='제가 혼자 9일에서 4일로 줄였습니다. 연락처는 010-1234-5678입니다.'))[0]
+            assert any('"4일"' in x and '9일, 6일' in x for x in item['look']) and any('혼자' in x for x in item['look']) and '1234-5678' not in item['answer'], item
+            await call(c, 'interview_cards', ok=False, job_id='J1', question=1, answer='덮어쓰기')
+            fine = '팀장님과 함께 부서별 마감일을 정해서 9일에서 6일이 됐습니다.'
+            assert now(await call(c, 'interview_cards', job_id='J1', question=1, answer=fine, seen=item['answer']))[0]['look'] == []
+            await call(c, 'interview_prep', job_id='J1', questions=[two])
+            assert fine in [x['answer'] for x in now(await call(c, 'interview_cards', job_id='J1'))]  # 질문을 바꿔도 쓴 답은 남는다
+            path = Path((await call(c, 'export', job_id='J1', what='면접 준비')).splitlines()[0].removeprefix('저장함: '))
+            assert '내 답변: ' + fine in '\n'.join(p.text for p in Document(path).paragraphs)
     asyncio.run(run())

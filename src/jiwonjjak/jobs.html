@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>공고 고르기</title>
+<style>
+/*CSS*/
+.pick{display:grid;grid-template-columns:22px 1fr;gap:12px;cursor:pointer}
+.pick>input{width:22px;height:22px;border-radius:7px}
+.item:has(:checked){border-color:var(--check);box-shadow:0 0 0 1px var(--check)}
+.top{align-items:center}
+.firm{font-size:13px;font-weight:600;color:var(--sub)}
+h2{margin:2px 0 4px}
+.why{margin-top:10px;color:var(--ok);font-weight:500}
+.ask{margin-top:6px;font-size:13px;color:var(--hot)}
+.top{margin-bottom:4px}
+.link{min-height:40px;margin:4px 0 -8px 34px;padding:0;border:0;background:none;color:var(--pri);font-size:13px;font-weight:500;text-decoration:underline;text-underline-offset:3px}
+#go{flex:1 1 220px}
+</style>
+</head>
+<body>
+<main id="form" hidden>
+<h1>공고 고르기</h1>
+<p class="lead">준비할 공고를 3개까지 골라 주세요. 합격 가능성 순서가 아니에요.</p>
+<div id="items"></div>
+<div class="bar"><button id="go" type="button"></button><button id="more" class="plain" type="button">다른 공고 더 보기</button></div>
+</main>
+<div id="note" role="status" aria-live="polite">준비 중…</div>
+<script>
+/*BRIDGE*/
+const MAX = 3;
+let items = [];
+const picked = () => items.filter(i => i.box.checked);
+
+function refresh() {
+  const n = picked().length;
+  for (const i of items) i.box.disabled = n >= MAX && !i.box.checked;
+  $('go').disabled = !n;
+  $('go').textContent = n ? `고른 공고 ${n}개로 준비하기` : '공고를 골라 주세요';
+}
+
+function due(i) {
+  if (i.days === null) return ['', i.end];
+  if (i.days < 0) return ['bad', '마감됨'];
+  return i.days ? [i.days <= 3 ? 'hot' : '', `${i.end} · ${i.days}일 남음`] : ['now', '오늘 마감'];
+}
+
+async function openLink(i) {
+  try {
+    const r = await ask('ui/open-link', {url: i.url});
+    if (r && r.isError) throw new Error();
+    note('');
+  } catch { note('앱이 링크를 열지 못했어요. 주소를 복사해 여세요: ' + i.url); }
+}
+
+$('go').addEventListener('click', async () => {
+  $('go').disabled = true;
+  await tell('이 공고로 준비할게요: ' + picked().map(i => `${i.company} ${i.title} (${i.id})`).join(', '));
+  refresh();
+});
+$('more').addEventListener('click', () => tell('다른 공고를 더 보여 주세요.'));
+
+function result(r) {
+  const now = !r.isError && values(r);
+  if (!now) return note(textOf(r) || '공고를 불러오지 못했어요.', true);
+  items = now.items;
+  $('items').replaceChildren(...items.map(i => {
+    const [tone, end] = due(i), ask = i.ask.filter(x => x !== i.size);  // "규모 모름"은 윗줄에 이미 있다
+    i.box = el('input', {type: 'checkbox'});
+    i.box.setAttribute('aria-label', `${i.company} ${i.title}`);
+    i.box.addEventListener('change', () => { refresh(); note(''); });
+    const link = el('button', {type: 'button', className: 'link', textContent: i.list ? '채용 목록 열기 (제목으로 찾기)' : '공고 원문 열기'});
+    link.addEventListener('click', () => openLink(i));
+    return el('article', {className: 'item'},
+      el('label', {className: 'pick'}, i.box, el('div', {},
+        el('div', {className: 'top'}, el('span', {className: 'firm', textContent: i.company}), el('span', {className: 'badge ' + tone, textContent: end})),
+        el('h2', {textContent: i.title}),
+        el('p', {className: 'meta', textContent: [i.level, i.place, i.size].join(' · ')}),
+        ...(i.why ? [el('p', {className: 'why', textContent: i.why})] : []),
+        ...(ask.length ? [el('p', {className: 'ask', textContent: '확인할 것: ' + ask.join(', ')})] : []))),
+      link);
+  }));
+  $('form').hidden = false;
+  refresh();
+  note('');
+}
+steps(2);
+connect();
+</script>
+</body>
+</html>

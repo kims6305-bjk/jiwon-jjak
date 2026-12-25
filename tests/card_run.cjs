@@ -8,10 +8,11 @@ const out = process.argv[2], home = fs.mkdtempSync(path.join(os.tmpdir(), 'jm-')
 function server() {
   const p = spawn('uv', ['run', 'jiwon-jjak'], { env: { ...process.env, JIWONJJAK_HOME: home, JIWONJJAK_NO_OPEN: '1' }, stdio: ['pipe', 'pipe', 'ignore'] });
   const wait = new Map(); let id = 0, buf = '';
+  let ended = false; p.on('exit', c => { if (!ended) { console.error('서버가 꺼졌다', c); process.exit(1); } });  // 조용히 통과로 끝나지 않게
   p.stdout.on('data', d => { buf += d; const lines = buf.split('\n'); buf = lines.pop(); for (const l of lines) if (l.trim()) { const m = JSON.parse(l); wait.get(m.id)?.(m); } });
   const send = m => p.stdin.write(JSON.stringify({ jsonrpc: '2.0', ...m }) + '\n');
   const ask = (method, params) => new Promise(ok => { const n = ++id; wait.set(n, m => ok(m.result ?? { isError: true, content: [{ type: 'text', text: JSON.stringify(m.error) }] })); send({ id: n, method, params }); });
-  return { ask, send, stop: () => p.kill() };
+  return { ask, send, stop: () => { ended = true; p.kill(); } };
 }
 
 const CSP = `default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'none'`;
@@ -27,6 +28,7 @@ window.show = (html, result, theme) => {
     if (m.method === 'ui/notifications/initialized') { say({ method: 'ui/notifications/tool-input', params: { arguments: {} } }); say({ method: 'ui/notifications/tool-result', params: result }); }
     if (m.method === 'ui/notifications/size-changed') f.style.height = m.params.height + 'px';
     if (m.method === 'tools/call') say({ id: m.id, result: await window.callTool(m.params) });
+    if (m.method === 'ui/open-link') say(window.refuse ? { id: m.id, error: { code: -32000, message: 'denied' } } : { id: m.id, result: {} });
     if (m.method === 'ui/message') say(window.refuse ? { id: m.id, error: { code: -32000, message: 'denied' } } : { id: m.id, result: {} });
   };
   f.srcdoc = html.replace('<head>', ${JSON.stringify(`<head><meta http-equiv="Content-Security-Policy" content="${CSP}">`)}); document.body.append(f);
@@ -92,6 +94,7 @@ window.show = (html, result, theme) => {
   const box = n => f.getByRole('textbox', { name: new RegExp('^' + n + '\\.') }), section = n => f.locator('section').nth(n - 1);
   const message = () => page.evaluate(() => window.log.filter(m => m.method === 'ui/message').at(-1)?.params.content[0].text);
   await show('light'); await shot('5_문항_빈칸');
+  assert.equal(new Set(await f.locator('#steps li').evaluateAll(x => x.map(e => e.getBoundingClientRect().top))).size, 1);
   assert(await f.getByRole('button', { name: '1번 저장' }).isDisabled());
   await f.locator('#go').click(); await has('채팅으로 보냈어요');
   assert.equal(await message(), '가온식품 자소서(J1)를 이 문항으로 써 주세요.');
@@ -123,6 +126,78 @@ window.show = (html, result, theme) => {
   assert.equal(await box(1).inputValue(), '카드에서 고치는 중'); assert.equal(now()['1'][0].text, first);
   await page.setViewportSize({ width: 340, height: 900 }); await show('dark'); await shot('7_문항_좁고어두운화면');
   assert(await f.locator('body').evaluate(b => b.scrollWidth <= innerWidth), '가로로 넘침');
+
+  // ---------- 경험 카드 ----------
+  const read = () => JSON.parse(fs.readFileSync(path.join(home, 'data.json'), 'utf8'));
+  const view = async (name, args, theme) => { const t = (await s.ask('tools/list', {})).tools.find(t => t.name === name); const h = (await s.ask('resources/read', { uri: t._meta.ui.resourceUri })).contents[0].text;
+    const r = await call(name, args); await page.evaluate(([h, r, t]) => window.show(h, r, t), [h, r, theme]); await f.locator('#form').waitFor(); };
+  const item = n => f.locator('article').nth(n - 1), press = (n, name) => item(n).getByRole('button', { name: new RegExp(name + '$') }).click();
+  const badge = async (n, t) => { await item(n).locator('.badge', { hasText: t }).waitFor({ timeout: 8000 }); };
+  const wide = async () => { const w = await f.locator('body').evaluate(b => [b.scrollWidth, innerWidth]); assert(w[0] <= w[1], '가로로 넘침 ' + w); };
+  await page.setViewportSize({ width: 680, height: 900 });
+  await call('delete', { everything: true, user_reply: '네' });
+  await call('set_conditions', { conditions: { kind: '경력', role: '회계', total_years: 5, total_months: 8, role_years: 5, regions: ['서울', '경기'], sizes: ['대기업'] } });
+  await call('profile', { action: 'save', cards: [
+    { title: '월 결산 일정 단축', org: '가온식품', period: '2023.01~2024.12', role: '결산 담당', share: '같이', actions: '전표 마감 순서를 표로 만들고 부서마다 마감일을 정했다', scene: '영업부 전표가 늘 늦었다. 재촉하는 대신 늦는 이유를 물어 양식을 줄였다', result: '결산이 9일에서 6일로 줄었다' },
+    { title: '재고 실사 <b>차이</b> 정리', org: '가온식품', period: '2022.06', actions: '창고 3곳의 실사 차이를 품목별로 나눴다', result: '차이 품목 42개의 원인을 찾았다' },
+    { title: '사내 동호회 총무', org: '가온식품', actions: '회비를 걷었다', share: '혼자', scene: '없음' }] });
+  await view('experience_cards', {}, 'light');
+  assert(await f.locator('#go').isDisabled()); assert((await item(2).innerText()).includes('재고 실사 <b>차이</b> 정리')); assert((await item(2).innerText()).includes('혼자 했는지 같이 했는지'));
+  await press(1, '맞아요'); await badge(1, '확인됨'); await press(3, '쓰지 마세요'); await badge(3, '쓰지 않음');
+  await shot('8_경험');
+  await press(2, '고칠게요'); await shot('9_경험_고치기'); assert(await f.locator('#go').isDisabled());   // 고치던 글을 두고 넘어가지 못한다
+  await item(2).getByLabel('제목').fill(' '); await press(2, '저장하기'); await item(2).getByText('제목을 적어 주세요').waitFor();
+  await item(2).getByLabel('제목').fill('재고 실사 차이 정리'); await item(2).getByLabel('같이 했어요').check();
+  await item(2).getByLabel('막혔던 일').fill('창고마다 품목 이름이 달랐다. 담당자 010-1234-5678에게 물었다');
+  await press(2, '저장하기'); await badge(2, '확인됨');
+  let e2 = read().cards.E2; assert(e2.confirmed && e2.share === '같이' && !e2.scene.includes('1234-5678') && e2.actions.includes('창고 3곳') && e2.source === '대화', JSON.stringify(e2));
+  assert.equal(read().cards.E3.unused, true); await press(3, '다시 넣기'); await badge(3, '확인됨'); await press(3, '쓰지 마세요'); await badge(3, '쓰지 않음');
+  await call('profile', { action: 'save', cards: [{ id: 'E1', title: '월 결산 일정 단축', actions: '혼자 다 했다' }] });   // 보는 사이에 AI가 바꾼 내용은 확인되지 않는다
+  await press(1, '고칠게요'); await press(1, '저장하기'); await item(1).getByText('그사이 내용이 바뀌었어요').waitFor(); await press(1, '취소');
+  assert.equal(read().cards.E1.confirmed, false); assert.equal(read().cards.E1.actions, '혼자 다 했다');
+  await f.locator('#go').click(); await has('채팅으로 보냈어요'); assert((await message()).includes('경험 카드를 확인했어요'));
+  await page.setViewportSize({ width: 340, height: 900 }); await view('experience_cards', { ids: ['E1', 'E2'] }, 'dark'); await wide(); await shot('10_경험_좁고어두운화면');
+
+  // ---------- 공고 카드 ----------
+  const day = n => { const d = new Date(Date.now() + n * 864e5); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
+  const job = (id, company, title, o) => [id, { id, company, title, exp: '', loc: '', end: '', url: 'https://example.com/' + id, duties: '', group: '', via: 'site', seen: day(0), body: '', note: '', ...o }];
+  fs.writeFileSync(path.join(home, '공고.json'), JSON.stringify({ sources: {}, rows: Object.fromEntries([
+    job('A1', '(주)가람전자', '재무회계 담당자 경력 채용', { exp: '경력 3~7년', loc: '서울 강남구', end: day(2), group: '가람' }),
+    job('A2', '나래물산', '[재무본부] 결산·연결회계 담당 (경력)', { exp: '경력', loc: '경기 성남시', end: day(20), group: '나래' }),
+    job('A3', '다온솔루션', '회계팀 결산 담당', { exp: '경력 5년 이상', loc: '서울', end: '상시', url: 'https://example.com/list#A3' }),
+    job('A4', '라온화학', '회계·세무 담당자', { exp: '경력 4년 이상', loc: '서울', end: day(0), group: '라온' })]) }));
+  const picks = [{ id: 'A1', why: '월 결산을 9일에서 6일로 줄인 경험이 결산 업무와 맞아요.' }, { id: 'A2', why: '재고 실사 차이를 정리한 경험을 살릴 수 있어요.' }, { id: 'A3' }, { id: 'A4', why: '5년 회계 경력이 요건에 들어맞아요.' }];
+  await page.setViewportSize({ width: 680, height: 900 });
+  await view('job_cards', { picks }, 'light');
+  assert(await f.locator('#go').isDisabled());
+  assert((await item(1).innerText()).includes('2일 남음')); assert((await item(4).innerText()).includes('오늘 마감')); assert((await item(3).innerText()).includes('상시') && (await item(3).innerText()).split('규모 모름').length === 2);
+  await item(1).getByRole('checkbox').check(); assert.equal((await f.locator('#go').boundingBox()).y, (await f.locator('#more').boundingBox()).y); await item(2).getByText('결산·연결회계').click(); await shot('11_공고');
+  assert.equal(await f.locator('#go').innerText(), '고른 공고 2개로 준비하기');
+  await item(3).getByRole('checkbox').check(); assert(await item(4).getByRole('checkbox').isDisabled()); await item(3).getByRole('checkbox').uncheck();
+  await f.locator('#go').click(); await has('채팅으로 보냈어요'); assert((await message()).includes('(A1)') && (await message()).includes('(A2)') && !(await message()).includes('(A3)'));
+  await item(3).getByRole('button').click(); await page.waitForFunction(() => window.log.some(m => m.method === 'ui/open-link' && m.params.url === 'https://example.com/list'));
+  await page.evaluate(() => { window.refuse = true; }); await item(1).getByRole('button').click(); await has('https://example.com/A1');
+  assert((await s.ask('tools/call', { name: 'job_cards', arguments: { picks: [{ id: 'A9' }] } })).isError);
+  await page.setViewportSize({ width: 340, height: 900 }); await view('job_cards', { picks }, 'dark'); await item(1).getByRole('checkbox').check(); await wide(); await shot('12_공고_좁고어두운화면');
+
+  // ---------- 면접 카드 ----------
+  await page.evaluate(() => { window.refuse = false; }); await page.setViewportSize({ width: 680, height: 900 });
+  await call('profile', { action: 'save', cards: [{ id: 'E1', title: '월 결산 일정 단축', org: '가온식품', share: '같이', actions: '팀장과 부서별 마감일을 정했다', scene: '영업부 전표가 늦었다', result: '결산이 9일에서 6일로 줄었다' }] });
+  await call('profile', { action: 'confirm', ids: ['E1'], user_reply: '맞아요' });
+  await call('add_job', { company: '가람전자', title: '재무회계 담당자', posting: '결산 담당', questions: [{ prompt: '개선 경험 (300자)' }] });
+  await call('interview_prep', { job_id: 'J1', questions: [
+    { text: '결산이 9일에서 6일로 줄었다고 했는데, 며칠째에 끝났는지는 어떻게 셌나요?', kind: '자소서', why: '숫자의 기준을 직접 아는지 봐요.', points: ['부서별 마감일을 정함', '영업부 전표가 늦었음'], cards: ['E1'] },
+    { text: '팀장과 함께 한 일 가운데 본인이 맡은 부분은 어디까지였나요?', kind: '자소서', why: '같이 한 일에서 본인 몫을 확인해요.', cards: ['E1'] },
+    { text: '결산 마감 직전에 큰 오류를 찾으면 무엇부터 하시겠어요?', kind: '직무', why: '자소서에 없는 내용이라 미리 떠올려 두면 좋아요.' }] });
+  await view('interview_cards', { job_id: 'J1' }, 'light'); assert(await f.locator('#go').isDisabled());
+  const say = n => f.locator('section').nth(n - 1), type = (n, t) => say(n).getByRole('textbox').fill(t);
+  await type(1, '제가 혼자 9일에서 4일로 줄였습니다. <b>굵게</b>'); await say(1).getByRole('button').click(); await say(1).getByText('"4일"').waitFor(); await say(1).getByText('"혼자"').waitFor();
+  await type(2, '부서별 마감일을 정하는 일을 맡았고, 팀장님과 함께 9일에서 6일로 줄였습니다.'); await say(2).getByRole('button').click(); await say(2).getByText('못 찾았어요').waitFor();
+  await say(1).getByText('답에 넣을 재료 보기').click(); await say(1).getByText('영업부 전표가 늦었음').waitFor(); await shot('13_면접');
+  await type(3, '원인을 먼저 봅니다.'); await f.locator('#go').click(); await has('채팅으로 보냈어요'); assert((await message()).includes('면접 답변(J1)'));
+  assert.deepEqual(read().jobs.J1.interview.map(q => !!q.answer), [true, true, true]);
+  await type(3, '저장 안 한 답'); await f.locator('#mock').click(); await page.waitForFunction(() => window.log.some(m => m.method === 'ui/message' && m.params.content[0].text.includes('모의면접'))); assert.equal(read().jobs.J1.interview[2].answer, '저장 안 한 답');
+  await page.setViewportSize({ width: 340, height: 900 }); await view('interview_cards', { job_id: 'J1' }, 'dark'); await wide(); await shot('14_면접_좁고어두운화면');
   assert.deepEqual(errors, []);
   await browser.close(); s.stop(); fs.rmSync(home, { recursive: true });
   console.log('카드 시험 통과');

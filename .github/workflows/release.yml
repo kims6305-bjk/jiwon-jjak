@@ -6,7 +6,7 @@ permissions: {}
 jobs:
   pypi:
     runs-on: ubuntu-latest
-    environment: pypi # 관리자가 승인해야 실행된다. 저장해 둔 비밀번호 없이 PyPI와 직접 인증한다
+    environment: pypi # 버전 태그(v*)에서만 실행된다. 저장해 둔 비밀번호 없이 PyPI와 직접 인증한다
     permissions:
       contents: read
       id-token: write

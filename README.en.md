@@ -40,7 +40,17 @@ Left alone, an AI adds things you never did and pads the rest with stock phrases
 
 It does not submit applications or predict your chances.
 
+A card appears in the chat at each step: criteria, experience, openings, answers and interview. You click instead of typing long replies. Apps that cannot show cards get plain text. The companies shown are fictional.
+
 ![Criteria card](docs/images/conditions.png)
+
+![Experience review card](docs/images/experience.png)
+
+![Job openings card](docs/images/jobs.png)
+
+![Answer card with character counts](docs/images/answers.png)
+
+![Interview practice card](docs/images/interview.png)
 
 ## Install
 
@@ -96,9 +106,11 @@ curl -fsSL https://raw.githubusercontent.com/kims6305-bjk/jiwon-jjak/main/src/ji
 
 1. **Criteria:** entry-level or experienced, role, years, region, company size, listed or not.
 2. **Files (optional):** put a résumé in the `지원서짝꿍/내 파일` folder. Word, Excel, PDF and Hangul (HWP, HWPX) work.
-3. **Experience cards:** say what was yours, what got stuck and what you decided. Specific answers make better letters.
+3. **Experience cards:** say what was yours, what got stuck and what you decided. Specific answers make better letters. Then review each card and mark it right, fix it, or leave it out. Only cards you confirm are used.
 4. **Pick an opening** from the list, or give the link or text of one you found.
 5. **Paste the questions.** Copy them from the application site exactly as shown, including the length limits. Each question gets its own box with a live character count, an edit field and a copy button. After research, drafting, checking and scoring, a Word file is saved in `지원서짝꿍/완성본`. You submit it yourself.
+6. **Career history (when needed):** say "경력기술서 써줘". It groups confirmed experience by employer and saves a Word file. Name and contact lines are left blank for you.
+7. **Interview practice (when needed):** say "면접 준비 도와줘". It asks likely follow-up questions about your letter and flags numbers or roles in your answers that differ from it. It does not write answers for you.
 
 ## Keys (optional)
 

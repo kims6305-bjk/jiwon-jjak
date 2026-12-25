@@ -408,15 +408,23 @@ def _search(data, cond, keywords):
     return sorted(good, key=order), sorted(ask, key=order), why, len(before) - len(rows)
 
 
+def brief(r):
+    """목록과 공고 카드에 보일 값."""
+    page, tag, _ = r['url'].partition('#')  # 꼬리표가 붙은 것은 공고마다 주소가 없는 사이트다
+    dated = r['end'][:2] == '20'
+    return {'id': r['id'], 'company': re.sub(r'\(주\)|㈜|주식회사', '', r['company']).strip(), 'title': r['title'][:70], 'level': experience(r)[:22] or '경력 모름',
+            'place': ', '.join(region(r['loc']) or region(r.get('body_loc'))) or r['loc'][:15] or '지역 모름',
+            'end': r['end'][5:].replace('-', '/') + ' 마감' if dated else r['end'] or '마감 모름',
+            'days': (date.fromisoformat(r['end'][:10]) - date.today()).days if dated else None, 'size': size_of(r) or '규모 모름', 'url': page, 'list': bool(tag)}
+
+
 def line(r, reasons=()):
-    parts = [r['id'], re.sub(r'\(주\)|㈜|주식회사', '', r['company']).strip(), r['title'][:70], experience(r)[:22] or '경력 모름', (', '.join(region(r['loc']) or region(r.get('body_loc'))) or r['loc'][:15] or '지역 모름')]
-    parts.append(r['end'][5:].replace('-', '/') + ' 마감' if r['end'][:2] == '20' else r['end'] or '마감 모름')
-    parts += [size_of(r) or '규모 모름']
+    b = brief(r)
+    parts = [b[k] for k in ('id', 'company', 'title', 'level', 'place', 'end', 'size')]
     parts += ['+'.join(reasons)] if reasons else []
     parts += ['{}과 같은 공고일 수 있음'.format(r['maybe'])] if r.get('maybe') else []
     parts += [r['note']] if r.get('note') else []
-    page, tag, _ = r['url'].partition('#')  # 꼬리표가 붙은 것은 공고마다 주소가 없는 사이트다
-    return ' | '.join(parts + [page + (' (목록 화면. 제목으로 찾기)' if tag else '')])
+    return ' | '.join(parts + [b['url'] + (' (목록 화면. 제목으로 찾기)' if b['list'] else '')])
 
 
 def find(data, company, title):

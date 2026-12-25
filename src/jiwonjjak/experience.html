@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>경험 카드</title>
+<style>
+/*CSS*/
+.off{background:transparent}
+.off h2{color:var(--sub);font-weight:500}
+dl{display:grid;grid-template-columns:84px 1fr;gap:6px 12px;margin:12px 0 0}
+dt{color:var(--sub);font-size:13px;line-height:1.85}
+dd{margin:0;white-space:pre-line}
+.tip{margin-top:12px;font-size:13px;color:var(--sub)}
+.edit{display:grid;gap:20px}
+.edit textarea{min-height:76px}
+.msg{margin-top:10px;font-size:13px}
+.msg:empty{display:none}
+#go{width:100%}
+@media (max-width:420px){dl{grid-template-columns:1fr;gap:0}dd+dt{margin-top:8px}}
+</style>
+</head>
+<body>
+<main id="form" hidden>
+<h1>경험 카드</h1>
+<p class="lead">내용과 숫자가 맞는지 봐 주세요. "맞아요"를 누른 카드만 자소서에 써요.</p>
+<div id="items"></div>
+<button id="go" type="button"></button>
+</main>
+<div id="note" role="status" aria-live="polite">준비 중…</div>
+<script>
+/*BRIDGE*/
+const ROWS = [['role', '맡은 역할'], ['actions', '한 일'], ['scene', '막혔던 일'], ['result', '결과'], ['extra', '그 밖에']];
+const HELP = {role: '예: 결산 담당', extra: '자격증, 도구, 배운 점', scene: '막혔던 일과 그때 한 판단, 그 이유', result: '달라진 점과 숫자'};
+const cards = new Map();
+
+function refresh() {
+  const all = [...cards.values()].map(c => c.item), left = all.filter(i => i.state === '확인 전').length, ok = all.some(i => i.state === '확인됨');
+  const editing = [...cards.values()].some(c => c.editing);  // 저장 전에 넘어가면 고친 글이 사라진다
+  $('go').disabled = !ok || editing;
+  $('go').className = left ? 'plain' : '';
+  $('go').textContent = editing ? '고치던 카드를 저장하거나 취소해 주세요' : !ok ? '"맞아요"를 누르면 다음으로 갈 수 있어요' : left ? `${left}장은 나중에 보고 다음으로` : '다음으로';
+}
+
+async function reply(c, answer, card) {
+  c.box.querySelectorAll('button').forEach(b => { b.disabled = true; });
+  c.msg.className = 'msg'; c.msg.textContent = '저장하는 중…';
+  try {
+    const r = await ask('tools/call', {name: 'experience_cards', arguments: {ids: [c.item.id], reply: answer, seen: c.item.mark, ...(card ? {card} : {})}});
+    if (r.isError) throw new Error(textOf(r));
+    c.item = values(r).items[0];
+    view(c);
+    c.title.focus();
+    refresh();
+  } catch (err) {
+    c.box.querySelectorAll('button').forEach(b => { b.disabled = false; });
+    c.msg.className = 'msg bad'; c.msg.textContent = '저장하지 못했어요. ' + (err.message || '');
+  }
+}
+
+const button = (c, text, className, run) => { const b = el('button', {type: 'button', className, textContent: text}); b.setAttribute('aria-label', `${c.item.title}: ${text}`); b.addEventListener('click', run); return b; };
+
+function view(c) {
+  c.editing = false;
+  const i = c.item, on = i.state === '확인됨', off = i.state === '쓰지 않음';
+  const miss = [...(i.share ? [] : ['혼자 했는지 같이 했는지']), ...(i.scene ? [] : ['막혔던 일과 그때 한 판단'])];
+  c.box.className = off ? 'item off' : 'item';
+  c.title = el('h2', {tabIndex: -1, textContent: i.title});
+  c.msg = el('p', {className: 'msg'});
+  c.msg.setAttribute('role', 'status');
+  const rows = off ? [] : ROWS.filter(([k]) => i[k]).flatMap(([k, name]) => [el('dt', {textContent: name}), el('dd', {textContent: i[k]})]);
+  c.box.replaceChildren(
+    el('div', {className: 'top'}, c.title, el('span', {className: 'badge ' + (on ? 'ok' : off ? 'mute' : 'hot'), textContent: i.state})),
+    el('p', {className: 'meta', textContent: [i.org, i.period, i.share && (i.share === '보조' ? '도왔어요' : i.share + ' 했어요')].filter(Boolean).join(' · ')}),
+    ...(rows.length ? [el('dl', {}, ...rows)] : []),
+    ...(miss.length && !off ? [el('p', {className: 'tip', textContent: '더 적으면 글이 좋아져요: ' + miss.join(', ')})] : []),
+    el('div', {className: 'bar'}, ...(off ? [button(c, '다시 넣기', 'plain', () => reply(c, '맞아요'))] : [
+      ...(on ? [] : [button(c, '맞아요', '', () => reply(c, '맞아요'))]),
+      button(c, '고칠게요', 'plain', () => edit(c)), button(c, '쓰지 마세요', 'quiet', () => reply(c, '쓰지 마세요'))])),
+    c.msg);
+}
+
+function edit(c) {
+  const i = c.item, got = {}, id = k => `${i.id}_${k}`;
+  const field = (k, name, tag = 'input', props = {}) => { got[k] = el(tag, {id: id(k), value: i[k], ...(tag === 'input' ? {type: 'text'} : {}), ...props}); return el('div', {}, el('label', {className: 'name', htmlFor: id(k), textContent: name}), got[k]); };
+  const share = [['혼자', '혼자 했어요'], ['같이', '같이 했어요'], ['보조', '도왔어요']].map(([v, t]) => el('label', {}, el('input', {type: 'radio', name: id('share'), value: v, checked: i.share === v}), t));
+  c.msg = el('p', {className: 'msg'});
+  c.msg.setAttribute('role', 'status');
+  const save = button(c, '저장하기', '', () => {
+    if (!got.title.value.trim()) { c.msg.className = 'msg bad'; c.msg.textContent = '제목을 적어 주세요.'; return got.title.focus(); }
+    const card = {share: (share.map(l => l.firstChild).find(x => x.checked) || {value: ''}).value};
+    for (const k in got) card[k] = got[k].value.trim();
+    reply(c, '고칠게요', card);
+  });
+  c.box.className = 'item';
+  c.box.replaceChildren(el('div', {className: 'edit'},
+    field('title', '제목', 'input', {maxLength: 80}), field('org', '회사·학교·모임'), field('period', '기간'),
+    el('fieldset', {}, el('legend', {textContent: '누가 했나요?'}), el('div', {className: 'opts'}, ...share)),
+    ...ROWS.map(([k, name]) => k === 'role' ? field(k, name, 'input', {placeholder: HELP[k]}) : field(k, name, 'textarea', {placeholder: HELP[k] || ''}))),
+    el('div', {className: 'bar'}, save, button(c, '취소', 'plain', () => { view(c); refresh(); c.title.focus(); })), c.msg);
+  c.editing = true;
+  refresh();
+  got.title.focus();
+}
+
+$('go').addEventListener('click', async () => {
+  const count = s => [...cards.values()].filter(c => c.item.state === s).length, rest = count('확인 전');
+  $('go').disabled = true;
+  await tell(`경험 카드를 확인했어요(확인 ${count('확인됨')}장${rest ? `, 아직 ${rest}장` : ''}). 다음 단계로 가 주세요.`);
+  refresh();
+});
+
+function result(r) {
+  const now = !r.isError && values(r);
+  if (!now) return note(textOf(r) || '경험 카드를 불러오지 못했어요.', true);
+  cards.clear();
+  for (const item of now.items) { const c = {item, box: el('article', {})}; cards.set(item.id, c); view(c); }
+  $('items').replaceChildren(...[...cards.values()].map(c => c.box));
+  $('form').hidden = false;
+  refresh();
+  note('');
+}
+steps(1);
+connect();
+</script>
+</body>
+</html>

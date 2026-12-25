@@ -6,12 +6,18 @@
 <title>지원 조건</title>
 <style>
 /*CSS*/
+#fields>.item{display:grid;gap:18px}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.unit{position:relative;display:block}
+.unit input{padding-right:52px;appearance:textfield}
+.unit span{position:absolute;right:14px;top:50%;transform:translateY(-50%);color:var(--sub);pointer-events:none}
+#save{width:100%}
 </style>
 </head>
 <body>
 <main id="form" hidden>
 <h1>지원 조건</h1>
-<p>이 컴퓨터에만 저장하고, 고른 조건은 지금 쓰는 AI에게도 전달됩니다.</p>
+<p class="lead">이 컴퓨터에만 저장하고, 고른 조건은 지금 쓰는 AI에게도 전달됩니다.</p>
 <div id="fields"></div>
 <button id="save" type="button">저장하고 계속</button>
 </main>
@@ -21,30 +27,35 @@ const SCHEMA = /*SCHEMA*/{};
 let saved = false;
 /*BRIDGE*/
 
+const GROUPS = {kind: 0, regions: 1};  // 이 칸부터 새 묶음
+const head = (title, must) => { const m = /^(.*?)\(선택\)$/.exec(title); return [m ? m[1] : title, ...(m || must ? [el('span', {className: 'tag', textContent: must ? '필수' : '선택'})] : [])]; };
+
 function draw() {
-  let pair = null;
+  let pair = null, group;
   for (const [key, f] of Object.entries(SCHEMA.properties)) {
-    const must = (SCHEMA.required || []).includes(key) ? ' (필수)' : '', choices = f.enum || (f.items && f.items.enum);
+    const must = (SCHEMA.required || []).includes(key), choices = f.enum || (f.items && f.items.enum);
+    if (key in GROUPS) { group = el('div', {className: 'item'}); $('fields').append(group); }
     let box;
     if (choices) {
       const opts = choices.map(v => el('label', {}, el('input', {type: f.enum ? 'radio' : 'checkbox', name: key, value: v, checked: f.default === v}), v));
-      box = el('fieldset', {}, el('legend', {textContent: f.title + must}), el('div', {className: 'opts'}, ...opts));
+      box = el('fieldset', {}, el('legend', {}, ...head(f.title, must)), el('div', {className: opts.length > 8 ? 'opts many' : 'opts'}, ...opts));
     } else if (f.type === 'boolean') {
       box = el('fieldset', {}, el('label', {className: 'one'}, el('input', {type: 'checkbox', name: key}), f.title));
     } else {
       const number = f.type === 'integer';
       const input = el('input', {type: number ? 'number' : 'text', name: key, id: key, placeholder: f.description || '', value: f.default ?? ''});
       if (number) { input.min = f.minimum; input.max = f.maximum; input.inputMode = 'numeric'; } else input.maxLength = f.maxLength;
-      const cell = el('div', {}, el('label', {className: 'name', htmlFor: key, textContent: f.title + must}), input);
       if (number) {
-        if (!pair) { pair = el('fieldset', {className: 'pair career'}); $('fields').append(pair); }
-        pair.append(cell);
+        const [, name, unit] = /^(.*)\((.*)\)$/.exec(f.title);  // "총 경력(년)"과 "총 경력(개월)"을 한 줄에
+        input.setAttribute('aria-label', `${name} ${unit}`);
+        if (!pair || pair.name !== name) { pair = {name, box: el('div', {className: 'pair'})}; group.append(el('fieldset', {className: 'career'}, el('legend', {textContent: name}), pair.box)); }
+        pair.box.append(el('span', {className: 'unit'}, input, el('span', {textContent: unit})));
         continue;
       }
-      box = el('fieldset', {}, cell);
+      box = el('div', {}, el('label', {className: 'name', htmlFor: key}, ...head(f.title, must)), input);
     }
     pair = null;
-    $('fields').append(box);
+    group.append(box);
   }
   $('form').addEventListener('change', career);
   $('form').addEventListener('input', () => note(''));
@@ -123,6 +134,7 @@ function result(r) {
 }
 
 draw();
+steps(0);
 connect();
 </script>
 </body>

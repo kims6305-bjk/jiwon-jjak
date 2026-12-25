@@ -179,16 +179,143 @@ def mask(text):
 def _document():
     from docx import Document
     from docx.oxml.ns import qn
-    from docx.shared import Pt
+    from docx.shared import Pt, RGBColor
     doc = Document()
     style = doc.styles['Normal']
     style.font.name, style.font.size = '맑은 고딕', Pt(11)
     style.element.rPr.rFonts.set(qn('w:eastAsia'), '맑은 고딕')
+    for lang in doc.styles.element.iter(qn('w:lang')):  # 영어로 두면 낱말 가운데에서 줄이 바뀐다
+        lang.set(qn('w:val'), 'ko-KR')
+        lang.set(qn('w:eastAsia'), 'ko-KR')
     for name in ('Title', 'Heading 1', 'Heading 2'):
         fonts = doc.styles[name].element.get_or_add_rPr().get_or_add_rFonts()
         fonts.set(qn('w:eastAsia'), '맑은 고딕')
+        doc.styles[name].font.color.rgb = RGBColor(0x12, 0x35, 0x24)
     doc.styles['Title'].font.size, doc.styles['Heading 1'].font.size = Pt(18), Pt(12)
     return doc
+
+
+def fresh(path):
+    """이용자가 워드에서 고친 파일을 덮어쓰지 않게 새 이름을 준다."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    out, n = path, 2
+    while out.exists():
+        out, n = path.with_name('{}_{}{}'.format(path.stem, n, path.suffix)), n + 1
+    return out
+
+
+GREEN, LIME, PALE, INK, SOFT = '123524', 'B7E36A', 'EEF5EA', '16211B', '4A574F'
+
+
+def _put(p, text, size=10, color=INK, bold=False, before=0, after=0, indent=0):
+    from docx.shared import Cm, Pt, RGBColor
+    run, space = p.add_run(text), p.paragraph_format
+    run.font.size, run.font.color.rgb, run.bold = Pt(size), RGBColor.from_string(color), bold
+    if before or after:
+        space.space_before, space.space_after = Pt(before), Pt(after)
+    if indent:
+        space.left_indent = Cm(indent)
+    return p
+
+
+def _table(doc, widths, rows, fill):
+    """테두리 없는 색 띠. 칸 여백은 (위, 왼쪽, 아래, 오른쪽) cm."""
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+    from docx.shared import Cm
+    table = doc.add_table(rows, len(widths))
+    table.autofit = False
+    for col, width in zip(table.columns, widths):
+        col.width = Cm(width)
+    for row in table.rows:
+        row._tr.get_or_add_trPr().append(OxmlElement('w:cantSplit'))
+        for cell, width in zip(row.cells, widths):
+            cell.width = Cm(width)
+            shade = OxmlElement('w:shd')
+            shade.set(qn('w:val'), 'clear')
+            shade.set(qn('w:fill'), fill)
+            cell._tc.get_or_add_tcPr().append(shade)
+    return table
+
+
+def _pad(cell, *sides):
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+    box = OxmlElement('w:tcMar')
+    for side, cm in zip(('top', 'left', 'bottom', 'right'), sides):
+        node = OxmlElement('w:' + side)
+        node.set(qn('w:w'), str(int(cm * 567)))
+        node.set(qn('w:type'), 'dxa')
+        box.append(node)
+    cell._tc.get_or_add_tcPr().append(box)
+    return cell.paragraphs[0]
+
+
+def export_career(path, doc, headline, sections):
+    from docx.enum.text import WD_TAB_ALIGNMENT
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+    from docx.shared import Cm, Pt
+    out = _document()
+    for side in ('top_margin', 'bottom_margin', 'left_margin', 'right_margin'):
+        setattr(out.sections[0], side, Cm(1.8 if side in ('left_margin', 'right_margin') else 1.5))
+    out.sections[0].page_width, out.sections[0].page_height = Cm(21), Cm(29.7)
+    out.styles['Normal'].paragraph_format.space_after = Pt(0)
+    out.styles['Normal'].paragraph_format.line_spacing = 1
+    big = doc.get('highlights', [])
+    columns = len(big) or 1
+    top = _table(out, [17.4 / columns] * columns, 2 if big else 1, GREEN)
+    cell = top.cell(0, 0).merge(top.cell(0, columns - 1)) if columns > 1 else top.cell(0, 0)
+    _put(_pad(cell, .7, .5, .4 if big else .7, .5), '이름', 26, 'FFFFFF', True)
+    _put(cell.add_paragraph(), ' | '.join(x for x in ('경력기술서', headline) if x), 10.5, LIME, True, 3)
+    _put(cell.add_paragraph(), '연락처 · 이메일', 9, 'C9D8CF', before=3)
+    for n, h in enumerate(big):
+        cell = top.cell(1, n)
+        _put(_pad(cell, .3, .1 if n else .5, .6, .1), h['value'], 18, 'FFFFFF', True)
+        _put(cell.add_paragraph(), h['label'], 9, 'C9D8CF', before=1)
+    _put(out.add_paragraph(), ' '.join(doc['summary']['lines']) if doc.get('summary') else '', 10.5, before=14, indent=.5).paragraph_format.line_spacing = 1.3
+    out.paragraphs[-1].paragraph_format.right_indent = Cm(.5)
+    if doc.get('skills'):  # 끝에 두면 다음 쪽에 한 줄만 남기 쉽다
+        _put(_put(out.add_paragraph(), '자격·도구    ', 10, GREEN, True, 8, indent=.5), ' · '.join(doc['skills']['lines']), 10)
+    for s in sections:
+        p = _put(out.add_paragraph(), s['org'], 12.5, GREEN, True, 18, 4, .5)
+        _put(p, '\t' + s['period'], 9.5, GREEN, True)
+        p.paragraph_format.right_indent = Cm(.5)
+        p.paragraph_format.tab_stops.add_tab_stop(Cm(16.9), WD_TAB_ALIGNMENT.RIGHT)
+        p.paragraph_format.keep_with_next = True  # 회사 이름만 쪽 끝에 남지 않게
+        box, shade = OxmlElement('w:pBdr'), OxmlElement('w:shd')
+        for side, space in (('top', 5), ('left', 13), ('bottom', 5), ('right', 13)):
+            line = OxmlElement('w:' + side)
+            for k, v in (('val', 'single'), ('sz', '4'), ('space', str(space)), ('color', PALE)):
+                line.set(qn('w:' + k), v)
+            box.append(line)
+        shade.set(qn('w:val'), 'clear')
+        shade.set(qn('w:fill'), PALE)
+        style = p._p.get_or_add_pPr()
+        style.insert_element_before(box, 'w:shd', 'w:tabs', 'w:spacing', 'w:ind', 'w:jc', 'w:rPr')
+        style.insert_element_before(shade, 'w:tabs', 'w:spacing', 'w:ind', 'w:jc', 'w:rPr')
+        if s['role']:
+            _put(out.add_paragraph(), s['role'], 9.5, SOFT, before=8, indent=.5).paragraph_format.keep_with_next = True
+        for item in s['items']:
+            _put(out.add_paragraph(), item['title'], 10.5, INK, True, 9, 4, .5).paragraph_format.keep_with_next = True
+            for line in item['lines']:
+                p = _put(_put(out.add_paragraph(), '•\t', 10, '4D9A3F', True, 0, 2, .9), line, 10)
+                p.paragraph_format.first_line_indent, p.paragraph_format.line_spacing = Cm(-.4), 1.1
+                p.paragraph_format.tab_stops.add_tab_stop(Cm(.9))
+    out.save(path)
+
+
+def export_interview(path, job):
+    out = _document()
+    out.add_heading('면접 준비 · {} · {}'.format(job['company'], job['title']), 0)
+    for n, q in enumerate(job['interview'], 1):
+        out.add_heading('{}. {}'.format(n, q['text']), 1)
+        if q['why']:
+            out.add_paragraph('묻는 이유: ' + q['why'])
+        for x in q['points']:
+            out.add_paragraph(x, style='List Bullet')
+        out.add_paragraph('내 답변: ' + (q['answer'] or ''))
+    out.save(path)
 
 
 def export_docx(path, job, cards, done, score_of, size_of):

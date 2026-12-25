@@ -33,7 +33,7 @@ def inbox():
 def load():
     path = home() / 'data.json'
     data = json.loads(path.read_text(encoding='utf-8')) if path.exists() else {}
-    for key, empty in (('conditions', None), ('cards', {}), ('jobs', {}), ('files', {}), ('watch', []), ('companies', {}), ('next', {'E': 1, 'J': 1})):
+    for key, empty in (('conditions', None), ('cards', {}), ('jobs', {}), ('files', {}), ('watch', []), ('companies', {}), ('career', {}), ('next', {'E': 1, 'J': 1})):
         data.setdefault(key, empty)
     return data
 
@@ -136,10 +136,10 @@ def length(text, unit):
 
 
 # ---------- 사실 대조 ----------
-UNIT = (r'퍼센트|%p|%|년차|년간|년|개월|주간|주|일|시간|분|명|인|건|회|번|차례|배|억원|만원|천원|원|개사|개국|개|곳|점|위|등|팀|'
+UNIT = (r'영업일|퍼센트|%p|%|년차|년간|년|개월|주간|주|일|시간|분|명|인|건|회|번|차례|배|억원|만원|천원|원|개사|개국|개|곳|점|위|등|팀|'
         r'종|권|편|장|대|평|kg|km|급|기|학기|학점|자리')
 SCALE = {'천': 10 ** 3, '만': 10 ** 4, '억': 10 ** 8, '조': 10 ** 12}
-SAME = {'퍼센트': '%', '년간': '년', '년차': '년', '주간': '주', '인': '명', '번': '회', '차례': '회', '억원': '원',
+SAME = {'영업일': '일', '퍼센트': '%', '년간': '년', '년차': '년', '주간': '주', '인': '명', '번': '회', '차례': '회', '억원': '원',
         '만원': '원', '천원': '원', '개사': '곳'}
 NUM = re.compile(r'(?<![\d.,])(\d+(?:,\d{3})*(?:\.\d+)?)\s*(조|억|만|천)?\s*(' + UNIT + r')?')
 WORD = {'한': 1, '두': 2, '세': 3, '네': 4, '다섯': 5, '여섯': 6, '일곱': 7, '여덟': 8, '아홉': 9, '열': 10, '백': 100, '천': 1000, '만': 10000,
@@ -158,7 +158,8 @@ def numbers(text):
         if m[2]:
             out[(Decimal(m[2]), '월')] = m[0].strip()
         return ' '
-    t = re.sub(r'(?<!\d)((?:19|20)\d\d)\s*[.\-/년]\s*(1[0-2]|0?[1-9])(?!\d)\s*(?:월|[.\-/]\s*\d{1,2}(?!\d)일?)?', dates, t)
+    t = re.sub(r'(?<!\d)((?:19|20)\d\d)\s*[.\-/]\s*(1[0-2]|0?[1-9])(?!\d)\s*(?:월|[.\-/]\s*\d{1,2}(?!\d)일?)?', dates, t)
+    t = re.sub(r'(?<!\d)((?:19|20)\d\d)\s*년\s*(1[0-2]|0?[1-9])\s*월', dates, t)  # "2024년 2건"의 2는 달이 아니다
     t = re.sub(r'(?<!\d)((?:19|20)\d\d)()(?=\s*(?:년|~|-|부터|상반기|하반기|\)|$))\s*년?', dates, t)
     t = re.sub(r'(?<!\d)()(1[0-2]|0?[1-9])\s*월', lambda m: out.__setitem__((Decimal(m[2]), '월'), m[0].strip()) or ' ', t)
     for m in NUM.finditer(t):
@@ -357,6 +358,76 @@ def check(data, job):
                         if SequenceMatcher(None, left, right).ratio() >= 0.85:
                             errors.append([b, 0, '문항 {}과 거의 같은 문장 "{}…"'.format(a, right[:20])])
     return errors, warnings
+
+
+def check_career(data, doc):
+    """경력기술서 검사. 자소서와 같은 식으로 항목마다 근거 카드와 대조한다. (errors, warnings) 각각 [어디, 내용]."""
+    errors, warnings, cards = [], [], data['cards']
+    below = {c for s in doc['sections'] for i in s['items'] for c in i['cards']}
+    for h in doc.get('highlights', []):
+        text, source = h['value'] + ' ' + h['label'], '\n'.join(card_text(cards[c]) for c in h['cards'] if c in cards and cards[c]['confirmed'])
+        errors += [['큰 숫자', '카드에 없는 내용 "{}"'.format(x)] for x in missing_numbers(text, source) + missing_names(text, source)]
+        errors += [['큰 숫자', x] for x in puffed(text, source, {cards[c].get('share') for c in h['cards'] if c in cards} - {'', None})[0]]
+        if not set(h['cards']) <= below:  # 누구와 했는지는 아래 경력에서 밝힌다
+            errors.append(['큰 숫자', '"{}"의 자세한 내용이 아래 경력에 없다'.format(h['value'])])
+    parts = [('핵심 요약', doc.get('summary')), ('자격·도구', doc.get('skills'))]
+    for s in doc['sections']:
+        refs = [c for i in s['items'] for c in i['cards'] if c in cards]
+        source = '\n'.join([career_text(data.get('conditions'))] + [card_text(cards[c]) for c in refs])
+        head = s['period'] + '\n' + s['role']
+        if flat(s['org']) not in flat(source):
+            errors.append([s['org'], '카드에 없는 회사·단체 이름'])
+        errors += [[s['org'], '카드에 없는 기간이나 숫자 "{}"'.format(x)] for x in missing_numbers(head, source)]
+        errors += [[s['org'], x] for x in puffed(s['role'], source, {cards[c].get('share') for c in refs} - {'', None})[0]]
+        parts += [('{} · {}'.format(s['org'], i['title']), i) for i in s['items']]
+    for where, item in parts:
+        if not item:
+            continue
+        text = '\n'.join([item['title']] + item['lines']).strip()
+        job = {'company': '', 'title': '', 'posting': '', 'facts': {}, 'questions': [{'prompt': '', 'limit': None, 'unit': 'chars'}],
+               'drafts': {'1': [{'text': text, 'cards': item['cards'], 'facts': []}]}}
+        bad, look = check(data, job)
+        errors += [[where, x[2]] for x in bad]
+        warnings += [[where, x[2]] for x in look if x[2] != '글자수 제한을 모름']
+    return errors, warnings
+
+
+def latest(period):
+    """최근 경력이 위로 오게 하는 정렬 값."""
+    if re.search(r'현재|재직', period):
+        return 9999, 0
+    found = re.findall(r'((?:19|20)\d\d)(?:\s*[.\-/년]\s*(\d{1,2}))?', period)
+    return (int(found[-1][0]), int(found[-1][1] or 0)) if found else (0, 0)
+
+
+def worked_months(sections):
+    """회사별 기간을 겹치지 않게 더한 개월 수. 하나라도 못 읽으면 None."""
+    seen, now = set(), date.today()
+    for s in sections:
+        found = [int(y) * 12 + int(m) - 1 for y, m in re.findall(r'((?:19|20)\d\d)\s*[.\-/년]\s*(1[0-2]|0?[1-9])(?!\d)', s['period'])]
+        if re.search(r'현재|재직', s['period']):
+            found.append(now.year * 12 + now.month - 1)
+        if len(found) != 2 or found[0] > found[1]:
+            return None
+        seen |= set(range(found[0], found[1] + 1))
+    return len(seen)
+
+
+def answer_gaps(data, job, item):
+    """면접 답변이 자소서나 경험 카드와 다른 곳. 이용자가 한 말이라 틀렸다고 하지 않고 확인만 부탁한다."""
+    cards = {k: c for k, c in data['cards'].items() if c['confirmed']}
+    source = '\n'.join([job['company'], job['title'], job['posting'], item['text'], career_text(data.get('conditions'))] + [f['text'] for f in job['facts'].values()] +
+                       [card_text(c) for c in cards.values()] + [p['text'] for rows in job['drafts'].values() for p in rows])
+    text, have, out = item['answer'], numbers(source), []
+    units = {shown: unit for (_, unit), shown in numbers(text).items()}
+    for shown in missing_numbers(text, source):
+        same = [s for (_, u), s in have.items() if u and u == units[shown]][:4]
+        out.append('"{}"라고 적은 숫자가 자소서와 경험 카드에 없어요.{}'.format(shown, ' 적힌 것: {}'.format(', '.join(same)) if same else ''))
+    out += ['"{}"라는 이름이 자소서와 경험 카드에 없어요.'.format(x) for x in missing_names(text, source)]
+    mine = [cards[c] for c in item['cards'] if c in cards]
+    bad, look = puffed(text, '\n'.join(map(card_text, mine)), {c.get('share') for c in mine} - {'', None}) if mine else ([], [])
+    said = [re.search(r'"(.+?)"', x)[1] for x in bad + look]
+    return out + ['"{}"라는 말은 경험 카드와 달라요. 맡은 만큼만 말하면 안전해요.'.format(x) for x in said]
 
 
 def total(job, no):
