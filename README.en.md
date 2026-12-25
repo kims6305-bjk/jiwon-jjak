@@ -31,7 +31,7 @@ Left alone, an AI adds things you never did and pads the rest with stock phrases
 | When | What it does | Status |
 |---|---|---|
 | You don't know what to write | Turns your résumé into experience cards and asks for the missing scenes | ✅ |
-| Searching openings one by one is tiring | Filters 88 large-company career sites by role, years and region | ✅ |
+| Searching openings one by one is tiring | Filters 143 company career sites by role, years and region | ✅ |
 | You are stuck on "why this company" | Uses only facts checked against the original page | ✅ |
 | You already have a draft | Checks it without rewriting | ✅ |
 | The posting says you must write it yourself | Gives an outline and questions instead of a draft | ✅ |
@@ -148,7 +148,7 @@ Terms change. Site operators who want to be removed can open an [issue](https://
 
 ## Results so far
 
-- **Openings:** 1,153 from 88 sites without any key, with no failed site (one run, 2026-12-25). Most are large companies.
+- **Openings:** 2,874 from 143 sites without any key, with no failed site (one run, 2026-12-25). Most are large or well-known companies.
 - **Exaggeration check:** caught all 12 exaggerated test sentences and left 8 honest ones alone. The sentences were written for the test, so real letters may slip through.
 - **Letters:** two fictional applicants finished six questions, and all six opened with the answer.
 

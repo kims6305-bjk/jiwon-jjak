@@ -26,6 +26,7 @@ CLOSED = re.compile(r'(?:^|\.)(?:saramin\.co\.kr|jobkorea\.co\.kr|albamon\.com|a
                     r'rememberapp\.co\.kr|rocketpunch\.com|jobplanet\.co\.kr|teamblind\.com|linkedin\.com|indeed\.com|naver\.com|daum\.net|jasoseol\.com|linkareer\.com|ninehire\.site)$')
 OPEN = {'recruit.navercorp.com'}
 GAP = 0.4  # 같은 사이트에 다시 요청하기까지 쉬는 시간(초)
+GAPS = {'api-recruiter.recruiter.co.kr': 0.2}  # 회사 80여 곳이 한 주소를 같이 쓴다. 0.4초면 처음 수집이 제한 시간을 넘는다
 
 
 class SourceError(Exception):
@@ -94,7 +95,7 @@ class Web:
         with self.guard:
             lock = self.locks[host]
         with lock:
-            time.sleep(max(0, self.last.get(host, 0) + GAP - time.monotonic()))
+            time.sleep(max(0, self.last.get(host, 0) + GAPS.get(host, GAP) - time.monotonic()))
             try:
                 request = urllib.request.Request(url, data, {'User-Agent': UA, 'Accept': 'application/json, text/html, */*',
                                                              'Accept-Language': 'ko-KR,ko;q=0.9', **(headers or {})})
@@ -301,18 +302,60 @@ def greeting(host, company):
             exp = dict.fromkeys(years(c.get('careerType'), c.get('careerFrom'), c.get('careerTo')) for c in career)
             # 그룹사가 한 사이트를 같이 쓰면 회사명이 공고마다 다르다
             name = (x.get('group') or {}).get('name') or company
+            if re.search(r'career|채용|talent|recruit', name, re.I) or name.lower() == host.split('.')[0]:  # 회사명이 아니라 사이트 이름
+                name = company
             out.append(row(name if len(name) > 1 else company, x['title'], '{}/ko/o/{}'.format(root, x['openingId']), ' / '.join(filter(None, exp)),
                            place, x.get('dueDate') or '상시', duty))
         return out
     return fetch
 
 
-SYSTEMS = {'.recruiter.co.kr': recruiter, '.greetinghr.com': greeting}
+def _careerlink_rows(web, host):
+    co = next_data(web.get('https://' + host + '/jobs'))['middlewareData']['companyDataFromSubdomain']['coInf']['coNo']
+    return web.json('https://api.inhr.co.kr/v1/recruit/jd/list', {'coNo': co})['data']['rcrtList']
+
+
+def careerlink(host, company):
+    def fetch(web):
+        out = []
+        for x in _careerlink_rows(web, host):
+            if x.get('rcrtStatGbcd') != '02':  # 02가 접수 중, 03은 마감
+                continue
+            kind = x.get('carrTypeGbcdNm') or ''
+            out.append(row(company, x['rcrtNm'], 'https://{}/jobs/{}'.format(host, x['rcrtNo']),
+                           years('CAREER', x.get('minAnct'), x.get('maxAnct')) if kind == '경력' else kind.replace(' ', ''), x.get('etcInf1') if region(x.get('etcInf1')) else '',
+                           x.get('rcrtAcptEndDtm') or '상시', ' '.join(j.get('jobNmPath') or '' for j in x.get('rcrtJobInfList') or [])))
+        return out
+    return fetch
+
+
+BOARD_HOSTS = {'toss.im': 'tosscareers', 'careers.daangn.com': 'daangn', 'www.coupang.jobs': 'coupang'}
+
+
+def greenhouse(board, company, link=''):
+    """그린하우스의 공개 채용 API. 회사가 화면에서 숨긴 공고와 해외 근무 공고는 뺀다."""
+    def fetch(web):
+        out = []
+        for x in web.json('https://boards-api.greenhouse.io/v1/boards/{}/jobs'.format(board))['jobs']:
+            meta = {m['name']: m['value'] for m in x.get('metadata') or []}
+            pick = lambda word: next((v for k, v in meta.items() if word in k and isinstance(v, str)), '')
+            place = (x.get('location') or {}).get('name') or ''
+            if not (region(place) or re.search(r'korea|pangyo', place, re.I)) or any('미노출' in k and v is True for k, v in meta.items()):
+                continue
+            kind = pick('Prior Experience') or ('인턴' if re.search(r'인턴|\bintern', pick('Employment') + ' ' + x['title'], re.I) else '')
+            out.append(row(pick('소속 자회사') or company, x['title'], link.format(x['id']) if link else x['absolute_url'], kind, place,
+                           x.get('application_deadline') or pick('Valid Through') or pick('클로징 일자') or '상시', pick('중분류')))
+        return out
+    return fetch
+
+
+SYSTEMS = {'.recruiter.co.kr': recruiter, '.greetinghr.com': greeting, '.careerlink.kr': careerlink}
 
 
 # 같은 시스템을 자기 주소로 쓰는 회사
 OWN = {'recruit-hanwhaocean.com': greeting, 'recruit.smentertainment.com': greeting, 'careers.smcultureandcontents.com': greeting,
-       'recruit.kakaogames.com': greeting, 'careers.kakaoenterprise.com': greeting}
+       'recruit.kakaogames.com': greeting, 'careers.kakaoenterprise.com': greeting,
+       'career.hyundaicapital.com': careerlink, 'careers.hybecorp.com': greeting, 'career.com2us.com': greeting, 'careers.sangmidang.co.kr': greeting}
 
 
 def system_for(host):
@@ -498,17 +541,56 @@ def doosan(web):
     return out
 
 
-def naver(web):
+def naver(web, host='recruit.navercorp.com', company=''):
     out, total = [], 1
     while len(out) < total:
-        d = web.json('https://recruit.navercorp.com/rcrt/loadJobList.do?firstIndex={}'.format(len(out)))
+        d = web.json('https://{}/rcrt/loadJobList.do?firstIndex={}'.format(host, len(out)))
         total = d['totalSize']
-        rows = [row(x['sysCompanyCdNm'], x['annoSubject'], x['jobDetailLink'], x.get('entTypeCdNm'), '', x.get('endYmd') or '상시',
+        rows = [row(company or x['sysCompanyCdNm'], x['annoSubject'], x['jobDetailLink'], x.get('entTypeCdNm'), '', x.get('endYmd') or '상시',
                     ' '.join(filter(None, (x.get('classCdNm'), x.get('subJobCdNm'))))) for x in d['list']]
         if not rows:
             break
         out += rows
     return out
+
+
+def navercloud(web):
+    return naver(web, 'recruit.navercloudcorp.com', '네이버클라우드')
+
+
+def ehyundai(web):
+    root = 'https://recruit.ehyundai.com/recruit-info/announcement/'
+    page = web.get(root + 'list.nhd')
+    form = {m[1]: (re.search(r'value="([^"]*)"', m[0]) or ['', ''])[1] for m in re.finditer(r'<input[^>]*type="hidden"[^>]*name="([^"]+)"[^>]*>', page)}
+
+    def fetch(n):
+        part = web.get(root + 'selectHireAnnouncementList.nhd', form={**form, 'pageIndex': n + 1, 'applYn': 'Y', 'sortType': '01', 'searchStr': ''},
+                       headers={'X-Requested-With': 'XMLHttpRequest', 'X-CSRF-TOKEN': form.get('_csrf', '')})
+        rows = []
+        for no, code, body in re.findall(r'class="left listView" data-hire-id="(\w+)" data-reg-co-cd="(\w+)">(.*?)</a>', part, re.S):
+            get = lambda c: text_of(m[1]) if (m := re.search(r'<p class="' + c + r'\s*">(.*?)</p>', body, re.S)) else ''
+            rows.append(row(get('f16b'), get('f32b'), root + 'view.nhd?hireId={}&regCoCd={}'.format(no, code), get('cate f14b'), ' '.join(region(get('f32b'))), get('date'),
+                            ' '.join(re.findall(r'<span>#([^<]*)', body))))
+        total = re.search(r'data-total-count="(\d+)"', part)
+        return rows, bool(total) and (n + 1) * 10 < int(total[1])
+    return pages(fetch)
+
+
+def kolon(web):
+    root = 'https://dream.kolon.com/RECRUIT_KOLON/hr/rec/recruit/'
+    d = web.json(root + 'jobopen/controller/candidate/JobOpen310WebController/searchJobOpenByCandidate2018Renew.hr',
+                 form={'recruit_type': '', 'unit_id': '', 'field_nm': '', 'order_by': 'CLOSE_DT', 'group_yn': 'Y'})
+    return [row(re.sub(r'\(주\)', '', x['unit_nm']), x['jobopen_nm'], 
+                root + 'jobopen/controller/candidate/JobOpen320WebController/view.hr?jobopen_id={}&group_yn={}'.format(x['jobopen_id'], x['group_yn']),
+                '인턴' if x.get('has_intern') == '1' else {'01': '신입', '02': '경력', '03': '신입/경력'}.get(x.get('experience'), ''), ' '.join(region(x.get('field_nm'))),
+                x['receive_end_dt'], x.get('field_nm')) for x in d['resultData']['list'] if x.get('receive_div_cd') != '99' and x.get('has_abroad') != '1']
+
+
+def hdec(web):
+    """robots.txt가 목록(/v1/apply_list)만 허락한다. 본문은 읽지 않는다."""
+    return [row('현대건설', x['TITLE'], 'https://recruit.hdec.co.kr/#/Recruit/' + x['RE_NO'], x['RE_CLASS_NM'], ' '.join(region(x.get('LOC_SRC_KEYWORD'))), x['RCP_END_YMD'],
+                ' '.join(html.unescape(x.get(k) or '') for k in ('RE_DTL_CLASS_NM', 'JOB_SRC_KEYWORD', 'GDS_SRC_KEYWORD')))
+            for x in web.json('https://recruit.hdec.co.kr/v1/apply_list/search01?reClass=&reDtlClass=')['response'] if x['STATUS'] == '접수중']
 
 
 def ourhome(web):
@@ -526,12 +608,14 @@ PORTALS = [('삼성 채용', '삼성', samsung), ('SK 채용', 'SK', sk), ('현�
            ('현대모비스', '현대자동차', mobis), ('한화', '한화', hanwha), ('롯데', '롯데', lotte), ('HD현대', 'HD현대', hd),
            ('농협', '농협', nonghyup), ('신세계', '신세계', shinsegae), ('KT', 'KT', kt), ('CJ', 'CJ', cj),
            ('카카오', '카카오', kakao), ('카카오뱅크', '카카오', kakaobank), ('두산', '두산', doosan), ('네이버', '네이버', naver),
-           ('아워홈', '한화', ourhome)]
+           ('아워홈', '한화', ourhome), ('네이버클라우드', '네이버', navercloud), ('현대백화점그룹', '현대백화점', ehyundai), ('코오롱', '코오롱', kolon), ('현대건설', '현대자동차', hdec),
+           ('토스', '토스', greenhouse('tosscareers', '토스')), ('크래프톤', '크래프톤', greenhouse('krafton', '크래프톤')),
+           ('쿠팡', '쿠팡', greenhouse('coupang', '쿠팡')), ('당근', '', greenhouse('daangn', '당근', 'https://careers.daangn.com/jobs/role/{}/'))]
 
 # 접속을 거절하거나 robots.txt가 막아서 프로그램으로 읽지 않는 곳. 주소만 알려준다
 SHORTCUTS = {'LG 그룹': 'https://careers.lg.com/apply', '포스코 그룹': 'https://recruit.posco.com/', '기아': 'https://career.kia.com/apply/applyList.kc',
-             '현대건설': 'https://recruit.hdec.co.kr/', '한진': 'https://hanjin.com/kor/CMS/RecruitMgr/list.do?mCode=MN052',
-             'LS전선': 'https://careers.lscablebiz.com/', 'GS칼텍스': 'https://www.gscaltex.com/kr/recruit', '현대캐피탈': 'https://career.hyundaicapital.com/',
+             'HMM': 'https://careers.hmm21.com/hmm21/page/user/recruit', '한진': 'https://hanjin.com/kor/CMS/RecruitMgr/list.do?mCode=MN052',
+             'GS칼텍스': 'https://recruit.gscaltex.com/',
              # 나인하이어를 쓰는 회사. 약관이 크롤링을 금지한다
              '휴먼티에스에스': 'https://humantss.ninehire.site/', '디엑스이': 'https://mezzodxe.ninehire.site/', '콘텐츠웨이브': 'https://wavve.ninehire.site/',
              '한화비전': 'https://hanwhavision.ninehire.site/', '자이씨앤에이': 'https://xicna.ninehire.site/', '자이에스앤디': 'https://xisnd.ninehire.site/',
@@ -543,7 +627,7 @@ AFFILIATES = {
     '삼성': 'multicampus.career.greetinghr.com=멀티캠퍼스 miracom-inc.recruiter.co.kr=미라콤아이앤씨 samoo.recruiter.co.kr=삼우종합건축사사무소 '
           'secui-recruit.recruiter.co.kr=시큐아이 score.recruiter.co.kr=에스코어',
     'SK': 'skhyeng.recruiter.co.kr=SK하이이엔지',
-    '현대자동차': 'careerhyundai.recruiter.co.kr=현대카드 innocean.recruiter.co.kr=이노션 hyundai-kefico.recruiter.co.kr=현대케피코 '
+    '현대자동차': 'careerhyundai.recruiter.co.kr=현대카드 career.hyundaicapital.com=현대캐피탈 innocean.recruiter.co.kr=이노션 hyundai-kefico.recruiter.co.kr=현대케피코 '
               'movient.recruiter.co.kr=모비언트 motras.recruiter.co.kr=모트라스 unitushr.career.greetinghr.com=유니투스 teczen.recruiter.co.kr=테크젠 '
               'haevichi.career.greetinghr.com=해비치호텔앤드리조트 glovis.recruiter.co.kr=현대글로비스 hyundai-rotem.recruiter.co.kr=현대로템 '
               'hyundai-steelpipe.recruiter.co.kr=현대스틸파이프 hec.recruiter.co.kr=현대엔지니어링 ngv.recruiter.co.kr=현대엔지비 '
@@ -562,15 +646,39 @@ AFFILIATES = {
     '한진': 'koreanair.recruiter.co.kr=대한항공 airkorea.recruiter.co.kr=에어코리아 kas.recruiter.co.kr=한국공항 '
           'jinair.recruiter.co.kr=진에어 airbusan.recruiter.co.kr=에어부산 hist.recruiter.co.kr=한진정보통신',
     'KT': 'kbank.recruiter.co.kr=케이뱅크 ktishr.recruiter.co.kr=KTis',
-    'LS': 'lsnetworks.recruiter.co.kr=LS네트웍스 e1.recruiter.co.kr=E1 lsmaterials-recruit.career.greetinghr.com=LS머트리얼즈 '
+    'LS': 'lscns.careerlink.kr=LS전선 lsmnm.recruiter.co.kr=LSMnM lsnetworks.recruiter.co.kr=LS네트웍스 e1.recruiter.co.kr=E1 lsmaterials-recruit.career.greetinghr.com=LS머트리얼즈 '
           'lsmtron.recruiter.co.kr=LS엠트론 lselectric.recruiter.co.kr=LS일렉트릭 gaoncable.recruiter.co.kr=가온전선 lse-r.career.greetinghr.com=엘에스이',
-    'CJ': 'cjlrecruit.career.greetinghr.com=CJ대한통운',
+    'CJ': 'cjlrecruit.career.greetinghr.com=CJ대한통운 oliveyoung.career.greetinghr.com=CJ올리브영',
     '카카오': 'dktechin.career.greetinghr.com=디케이테크인 '
            'voithru.career.greetinghr.com=보이스루 starship-ent.career.greetinghr.com=스타쉽엔터테인먼트 '
            'recruit-smbm.career.greetinghr.com=SM브랜드마케팅 kakaomobility.career.greetinghr.com=카카오모빌리티 kidsnote.career.greetinghr.com=키즈노트 '
            'recruit.kakaogames.com=카카오게임즈 careers.kakaoenterprise.com=카카오엔터프라이즈 '
            'recruit.smentertainment.com=SM엔터테인먼트 careers.smcultureandcontents.com=SM컬처앤콘텐츠',
     '셀트리온': 'celltrionph.recruiter.co.kr=셀트리온',
+    # 아래는 2026-12-25에 열어 보고 회사 이름을 확인한 곳. 신입이 많이 찾는 회사를 넓혔다
+    '에쓰오일': 's-oil.recruiter.co.kr=에쓰오일',
+    'LX': 'lx.recruiter.co.kr=LX',
+    'DL': 'dlenc.recruiter.co.kr=DL이앤씨',
+    'DB': 'dbgroup.recruiter.co.kr=DB',
+    '효성': 'hyosung.recruiter.co.kr=효성',
+    '한국앤컴퍼니그룹': 'hankooktire.recruiter.co.kr=한국타이어앤테크놀로지',
+    'KCC': 'kcc.recruiter.co.kr=KCC',
+    'KT&G': 'ktng.recruiter.co.kr=KT&G kgc.recruiter.co.kr=정관장',
+    '세아': 'seah.recruiter.co.kr=세아베스틸',
+    '태광': 'taekwang.recruiter.co.kr=태광',
+    '영풍': 'koreazinc.recruiter.co.kr=고려아연',
+    '애경': 'jejuair.recruiter.co.kr=제주항공',
+    '하이브': 'careers.hybecorp.com=하이브',
+    '한국콜마': 'kolmar.recruiter.co.kr=한국콜마',
+    '오리온': 'orion.recruiter.co.kr=오리온',
+    # 공시대상기업집단이 아닌 회사는 규모를 적지 않는다
+    '': 'kbstar.careerlink.kr=KB국민은행 shinhan.recruiter.co.kr=신한은행 hanabank.recruiter.co.kr=하나은행 busanbank.recruiter.co.kr=부산은행 jbbank.recruiter.co.kr=전북은행 '
+        'kbsec.recruiter.co.kr=KB증권 kbinsure.recruiter.co.kr=KB손해보험 meritz.recruiter.co.kr=메리츠 '
+        'careers.sangmidang.co.kr=상미당홀딩스 maeil.recruiter.co.kr=매일유업 pulmuone.career.greetinghr.com=풀무원 cosmax.recruiter.co.kr=코스맥스 '
+        'yuhan.recruiter.co.kr=유한양행 hanmi.recruiter.co.kr=한미약품 daewoong.recruiter.co.kr=대웅제약 ckd.recruiter.co.kr=종근당 seegene.recruiter.co.kr=씨젠 '
+        'nexentire.recruiter.co.kr=넥센타이어 kumhotire.recruiter.co.kr=금호타이어 sebang.recruiter.co.kr=세방 hmglobal.recruiter.co.kr=한미글로벌 '
+        'tel.recruiter.co.kr=도쿄일렉트론코리아 ahnlab.recruiter.co.kr=안랩 career.com2us.com=컴투스 musinsa.career.greetinghr.com=무신사 '
+        'kurly.career.greetinghr.com=컬리 zigbang.career.greetinghr.com=직방',
 }
 
 
@@ -684,6 +792,16 @@ def posting_of(web, item):
     m = re.match(r'https://([\w-]+\.recruiter\.co\.kr)/career/jobs/(\d+)', url)
     if m:
         raw = web.json('https://api-recruiter.recruiter.co.kr/position/v2/jobflex/' + m[2], headers={'prefix': m[1]}).get('jobDescription')
+        return text_of(raw, True), _pictures(raw)
+    no = re.search(r'gh_jid=(\d+)|/jobs/(?:role/)?(\d+)', url)
+    board = BOARD_HOSTS.get(host) or (m[1] if (m := re.match(r'https://job-boards\.greenhouse\.io/(\w+)/', url)) else '')
+    if board and no:
+        d = web.json('https://boards-api.greenhouse.io/v1/boards/{}/jobs/{}'.format(board, no[1] or no[2]))
+        raw = html.unescape(d.get('content') or '')
+        own = next((m['value'] for m in d.get('metadata') or [] if 'Job Description' in m['name'] and isinstance(m['value'], str)), '')  # 토스는 본문을 여기에 적는다
+        return max(text_of(raw, True), own, key=len), _pictures(raw)
+    if system_for(host) is careerlink:
+        raw = next((x.get('rcrtCntn') for x in _careerlink_rows(web, host) if x['rcrtNo'] == url.rsplit('/', 1)[1]), '')
         return text_of(raw, True), _pictures(raw)
     if host == 'job.shinsegae.com':
         d = web.json('https://job.shinsegae.com/api/rcrut/' + url.rsplit('/', 1)[1])['body']
@@ -825,7 +943,7 @@ CITY = {'서울': '강남 여의도 마곡 잠실 상암 을지로 광화문 종
 
 
 def region(text):
-    text = str(text or '')
+    text = re.sub(r'(?i)seoul', 'Seoul', str(text or ''))
     if re.search(r'경기도?\s*광주', text):
         text = re.sub(r'광주', '', text)
     found = [name for name, cities in CITY.items() if name in text or any(c in text for c in cities.split())]

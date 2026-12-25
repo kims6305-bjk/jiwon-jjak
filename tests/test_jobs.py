@@ -329,7 +329,7 @@ def test_unknown_permission_is_closed(monkeypatch):
 def test_no_ninehire():
     assert sources.system_for('x.ninehire.site') is None
     assert not [n for n in jobs.plan([{'company': '가', 'host': 'x.ninehire.site', 'kind': 'ninehire'}]) if n[0].startswith('관심')]
-    assert 'ninehire' not in str(sources.AFFILIATES) and len(sources.site_sources()) == 88
+    assert 'ninehire' not in str(sources.AFFILIATES) and len(sources.site_sources()) == 143
 
 
 def test_link_row(monkeypatch):
@@ -356,3 +356,51 @@ def test_link_row(monkeypatch):
         sources.link_row(web, 'http://127.0.0.1/1')
     with pytest.raises(sources.SourceError):
         sources.link_row(web, 'file:///etc/passwd')
+
+
+def test_greenhouse():
+    job = lambda **k: {'id': 1, 'title': '회계 담당', 'absolute_url': 'https://toss.im/career/job-detail?gh_jid=1', 'location': {'name': 'seoul'}, 'metadata': [], **k}
+    rows = [job(), job(title='Accountant', location={'name': 'Taipei, Taiwan'}), job(title='숨긴 공고', metadata=[{'name': '"미노출" 되어야 하는 Job인가요?', 'value': True}]),
+            job(title='Data Intern', metadata=[{'name': '소속 자회사를 선택', 'value': '토스증권'}])]
+
+    class Fake:
+        def json(self, url, *a, **k):
+            return {'jobs': rows} if url.endswith('/jobs') else {'content': '&lt;p&gt;#LI&lt;/p&gt;', 'metadata': [{'name': 'Job Description', 'value': '결산을 맡아요'}]}
+    got = sources.greenhouse('tosscareers', '토스')(Fake())
+    assert [(r['company'], r['title'], r['exp'], r['end']) for r in got] == [('토스', '회계 담당', '', '상시'), ('토스증권', 'Data Intern', '인턴', '상시')]  # 해외와 숨긴 공고는 뺀다
+    assert sources.region('seoul') == ['서울'] and sources.posting_of(Fake(), got[0])[0] == '결산을 맡아요'
+
+
+def test_ehyundai():
+    card = '<div data-total-count="11"><a href="javascript:" class="left listView" data-hire-id="7" data-reg-co-cd="HD"> <p class="f16b ">한섬</p><p class="f32b">[부산] 회계 신입</p><p class="cate f14b">신입</p><p class="date">2026.12.23 18:00~2027.01.03 23:59</p><span>#회계</span></a>'
+
+    class Fake:
+        sent = []
+
+        def get(self, url, form=None, **k):
+            self.sent += [form['pageIndex']] if form else []
+            return card if form else '<input type="hidden" id="a" name="_csrf" value="t" />'
+    web = Fake()
+    r = sources.ehyundai(web)[0]
+    assert (r['company'], r['exp'], r['loc'], r['end']) == ('한섬', '신입', '부산', '2027-01-03') and r['url'].endswith('hireId=7&regCoCd=HD')
+    assert web.sent == [1, 2]
+
+
+def test_source_names_are_unique():
+    names = [s[0] for s in sources.site_sources()]
+    assert len(names) == len(set(names)) > 130
+
+
+def test_careerlink():
+    base = {'rcrtNo': 'RC1', 'rcrtNm': '손익 관리', 'rcrtStatGbcd': '02', 'carrTypeGbcdNm': '경력', 'minAnct': 4, 'maxAnct': 10, 'rcrtCntn': '<p>팀 소개</p>'}
+    rows = [base, {**base, 'rcrtNo': 'RC2', 'rcrtNm': '신입 공채', 'carrTypeGbcdNm': '신입', 'rcrtAcptEndDtm': '2027-01-09 18:00:59'}, {**base, 'rcrtNo': 'RC3', 'rcrtStatGbcd': '03'}]
+
+    class Fake:
+        def get(self, url):
+            return '<script id="__NEXT_DATA__" type="a">{"props":{"pageProps":{"middlewareData":{"companyDataFromSubdomain":{"coInf":{"coNo":"C"}}}}}}</script>'
+
+        def json(self, url, body):
+            return {'data': {'rcrtList': rows}} if body == {'coNo': 'C'} else None
+    got = sources.system_for('kbstar.careerlink.kr')('kbstar.careerlink.kr', 'KB국민은행')(Fake())
+    assert [(r['title'], r['exp'], r['end']) for r in got] == [('손익 관리', '경력 4~10년', '상시'), ('신입 공채', '신입', '2027-01-09')]  # 마감된 공고는 뺀다
+    assert sources.posting_of(Fake(), got[0])[0] == '팀 소개'

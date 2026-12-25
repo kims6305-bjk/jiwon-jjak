@@ -111,7 +111,7 @@ def browser_row(r):
 def collect(watch=(), keywords=(), force=False, budget=BUDGET):
     """오래된 출처만 다시 읽는다. 한 곳이 실패해도 나머지는 계속하고, 실패한 곳은 전에 받은 공고를 남긴다."""
     data, web, now = load(), Web(), datetime.now().isoformat(timespec='seconds')
-    jobs = [p for p in plan(watch, keywords) if force or due(data, p[0])]
+    jobs = sorted((p for p in plan(watch, keywords) if force or due(data, p[0])), key=lambda p: p[2] != 'api')  # 쪽수가 많은 공공 자료부터
     if not jobs:
         return data
     pool = ThreadPoolExecutor(12)
