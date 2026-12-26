@@ -8,6 +8,8 @@ A free, local MCP server for Korean job applications. Say "자소서 쓰고 싶�
 
 The interface and the output are in Korean.
 
+> **If you only give an AI this link, it may build its own version instead.** Say: "This repo is a finished MCP server. Don't build anything; install it with the command in the README." Then restart the app and say "자소서 쓰고 싶어" (I want to write a cover letter).
+
 ## How it works at a glance
 
 <img src="docs/tour-en/tour.gif" alt="Cover letters from your own experience — Asks, confirms, checks, then saves a Word file" width="960">
@@ -146,7 +148,7 @@ SARAMIN_ACCESS_KEY=
 - It stops when `robots.txt` disallows access or a site refuses. It never bypasses logins or blocks.
 - Sites whose terms ban crawling (companies on Ninehire) are not read; you get the address only.
 - Where a site limits AI use to references (`Content-Signal: use=reference`) or its terms restrict copying, only **the listing and link** are used. You paste the full posting yourself.
-- Naver Cafe, LinkedIn, Blind, JobPlanet, and job boards such as JobKorea and Saramin are never read. If you give such a link, it asks you to paste the posting.
+- Naver Cafe, LinkedIn, Blind, JobPlanet, Remember, and job boards such as JobKorea and Saramin are never read, so openings posted only there won't be listed. Searches for experienced roles also give you a link to Remember. If you give such a link, it asks you to paste the posting.
 
 Terms change. Site operators who want to be removed can open an [issue](https://github.com/kims6305-bjk/jiwon-jjak/issues).
 

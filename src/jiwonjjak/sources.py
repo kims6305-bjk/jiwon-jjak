@@ -218,6 +218,12 @@ def years(kind, low, high):
     return '경력 {}년 이하'.format(high) if kind == '경력' and high else kind
 
 
+def label_of(text, kind=''):
+    """(경력, 고용형태). 회사가 마음대로 쓰는 분류 칸이라 계열사나 부서 이름도 온다. 뜻이 분명할 때만 쓴다."""
+    text = text or ''
+    return (text if re.search(r'신입|경력|무관|인턴', text) else CAREER.get(kind, '')), (text if re.search(r'정규|계약|일용|파견|기간제|촉탁|임시', text) else '')
+
+
 def recruiter(host, company):
     api = 'https://api-recruiter.recruiter.co.kr/position/'
 
@@ -232,9 +238,10 @@ def recruiter(host, company):
             for x in d['list']:
                 if x.get('submissionStatus') == 'IN_SUBMISSION':
                     tags = [t['tagName'] for t in x.get('tagList') or []]
+                    exp, kind = label_of(x.get('classificationCode'), x.get('careerType'))
                     rows.append(row(company, x['title'], 'https://{}/career/jobs/{}'.format(host, x['positionSn']),
-                                    x.get('classificationCode') or CAREER.get(x.get('careerType'), ''),
-                                    ' '.join(t for t in tags if region(t)), x.get('endDateTime') or '상시', ' '.join(tags)))
+                                    exp,
+                                    ' '.join(t for t in tags if region(t)), x.get('endDateTime') or '상시', ' '.join(tags), type=kind))
             return rows, d['pagination']['totalPages'] > n + 1
         # 진행 중 공고가 없는 쪽이 있어도 끝까지 넘긴다
         out, n = [], 0
@@ -260,8 +267,9 @@ def recruiter_old(web, host, company):
     for x in d['list']:
         if x.get('receiptState') == '접수중':
             end = (x.get('applyEndDate') or {}).get('time')
+            exp, kind = label_of(x.get('recruitClassName'))
             out.append(row(company, x['jobnoticeName'], 'https://{}/app/jobnotice/view?systemKindCode={}&jobnoticeSn={}'.format(host, x['systemKindCode'], x['jobnoticeSn']),
-                           x.get('recruitClassName'), '', datetime.fromtimestamp(end / 1000).strftime('%Y-%m-%d') if end else '상시'))
+                           exp, '', datetime.fromtimestamp(end / 1000).strftime('%Y-%m-%d') if end else '상시', x.get('recruitClassName'), type=kind))
     return out
 
 
@@ -421,7 +429,7 @@ def mobis(web):
         get = lambda c: text_of(m[1]) if (m := re.search(r'<p class="' + c + r'">(.*?)</p>', card, re.S)) else ''
         info = re.search(r'<div class="info-wrap02">(.*?)</div>', card, re.S)
         out.append(row('현대모비스', '{} {}'.format(get('integrated'), get('tit')), 'https://careers.mobis.com/jobs-view?seq=' + no,
-                       get('career'), text_of(info[1]) if info else '', get('date') or '상시', text_of(info[1]) if info else ''))
+                       get('career'), text_of(re.findall(r'<p>(.*?)</p>', info[1], re.S)[-1]) if info and '<p>' in info[1] else '', get('date') or '상시', text_of(info[1]) if info else ''))
     return out
 
 
@@ -619,12 +627,13 @@ PORTALS = [('삼성 채용', '삼성', samsung), ('SK 채용', 'SK', sk), ('현�
 # 접속을 거절하거나 robots.txt가 막아서 프로그램으로 읽지 않는 곳. 주소만 알려준다
 SHORTCUTS = {'LG 그룹': 'https://careers.lg.com/apply', '포스코 그룹': 'https://recruit.posco.com/', '기아': 'https://career.kia.com/apply/applyList.kc',
              'HMM': 'https://careers.hmm21.com/hmm21/page/user/recruit', '한진': 'https://hanjin.com/kor/CMS/RecruitMgr/list.do?mCode=MN052',
-             'GS칼텍스': 'https://recruit.gscaltex.com/',
+             'GS칼텍스': 'https://recruit.gscaltex.com/', '농심': 'https://recruit.nongshim.com/',
              # 나인하이어를 쓰는 회사. 약관이 크롤링을 금지한다
              '휴먼티에스에스': 'https://humantss.ninehire.site/', '디엑스이': 'https://mezzodxe.ninehire.site/', '콘텐츠웨이브': 'https://wavve.ninehire.site/',
              '한화비전': 'https://hanwhavision.ninehire.site/', '자이씨앤에이': 'https://xicna.ninehire.site/', '자이에스앤디': 'https://xisnd.ninehire.site/',
              '아시아나에어포트': 'https://asianaairport.ninehire.site/', '라이온하트스튜디오': 'https://lionheart.ninehire.site/', '메타보라': 'https://metaboracareer.ninehire.site/',
-             '두산로보틱스': 'https://doosanrobotics.ninehire.site/', '그린카': 'https://recruit.greencar.co.kr/', '카카오페이증권': 'https://career.kakaopaysec.com/'}
+             '두산로보틱스': 'https://doosanrobotics.ninehire.site/', '그린카': 'https://recruit.greencar.co.kr/', '카카오페이증권': 'https://career.kakaopaysec.com/',
+             '에이피알 APR': 'https://apr-careers.com/', '삼양식품': 'https://samyangroundsquare.ninehire.site/'}
 
 # 계열사 전용 사이트. 2026-12-24 점검에서 실제로 열린 곳. "사이트=회사" 형식
 AFFILIATES = {

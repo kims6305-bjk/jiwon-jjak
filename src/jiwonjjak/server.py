@@ -664,13 +664,14 @@ def search_jobs(keywords: list[str] | None = None, pick: list[str] | None = None
             rest = len(hits) - skip - jobs.SHOW
             return '\n'.join([NOTE.strip(), '{} 공고 {}건. 저장한 조건으로 거르지 않았으니 경력과 지역이 맞는지 같이 알려 준다'.format(company, len(hits))]
                              + [jobs.line(r) for _, r in hits[skip:skip + jobs.SHOW]]
-                             + (['(더 있음 {}건: skip={})'.format(rest, skip + jobs.SHOW)] if rest > 0 else []))
+                             + (['(더 있음 {}건: skip={})'.format(rest, skip + jobs.SHOW)] if rest > 0 else [])
+                             + jobs.remember(company, cond))
         good = [x for x in hits if x[0] >= 0.6]
         out = ['비슷한 순서'] + ['{:.0%} | {}'.format(s, jobs.line(r)) for s, r in good[:5]] if good else [
-            '원래 공고를 찾지 못했다. 이용자에게 공고 내용을 붙여넣거나 화면을 캡처해 달라고 한다.']
+            '자동으로 읽는 곳에서는 원래 공고를 찾지 못했다. 공고가 없다는 뜻이 아니다. 이용자에게 그렇게 말하고, 아래 주소를 링크로 주며 직접 확인해 달라고 한다. 웹 도구로 대신 열지 않는다. 찾으면 공고 내용을 붙여넣거나 화면을 캡처해 달라고 한다.']
         if not good:
             out += ['회사 사이트: {}'.format(u) for n, u in sources.SHORTCUTS.items() if company in n or n.split()[0] in company]
-            out += jobs.shortcuts('{} {}'.format(company, title).strip())[:3]
+            out += jobs.remember(company, cond) + jobs.shortcuts('{} {}'.format(company, title).strip())
         return '\n'.join([NOTE.strip()] + out + (['[다음] 같은 공고인지 이용자에게 확인하고 pick으로 저장한다'] if good else []))
     good, ask, why, merged = jobs.search(found, cond, words)
     every = [('맞음', x) for x in good] + [('확인 필요', x) for x in ask]
@@ -689,7 +690,7 @@ def search_jobs(keywords: list[str] | None = None, pick: list[str] | None = None
     if skip == 0:
         direct = ['{} {}'.format(n, u) for n, u in sources.SHORTCUTS.items() if n not in found['sources']][:3]
         out += ['직접 볼 곳: ' + ' · '.join(direct)] if direct else []
-        out += jobs.shortcuts(words[0])[:3]
+        out += jobs.remember(words[0], cond) + jobs.shortcuts(words[0])
         out += ['사람인 키가 없어 중견·중소기업 공고는 적다'] if not jobs.key('SARAMIN_ACCESS_KEY') else []
     out.append('[다음] 목록을 채팅에 옮겨 적지 않는다. 이용자에게 맞는 공고를 8개까지 골라 이유와 함께 job_cards로 보여준다. 제외한 수와 이유는 한 줄로 말한다. 이용자가 고르면 pick으로 저장한다' if every else '[다음] 직무 말을 넓히거나 지역·규모 조건을 풀지 이용자에게 묻는다')
     return '\n'.join(out)
@@ -719,9 +720,10 @@ def job_cards(ctx: Context, picks: Annotated[list[Pick], Field(min_length=1, max
         items.append({**jobs.brief(rows[p.id]), 'why': p.why.strip(), 'ask': jobs.judge(rows[p.id], cond, words, listed)[1] if cond else []})
     items.sort(key=lambda i: any(x != '규모 모름' for x in i['ask']))  # 확인할 것이 있는 공고는 아래에 따로 묶는다
     now = json.dumps({'items': items}, ensure_ascii=False)
+    also = ''.join('자동으로 읽지 않는 곳도 한 줄로 알리고 주소를 링크로 준다: {}. '.format(x) for x in jobs.remember((words or [cond.get('role', '')])[0], cond))
     if client_supports_apps(ctx):
-        return NOTE + '공고 카드를 채팅에 띄웠다. 목록을 채팅에 되풀이하지 않는다. 카드에서 골라 달라고 한 문장만 말하고 답을 마친다. 고르면 이용자 메시지가 오고, 그때 괄호 안의 번호로 search_jobs(pick)를 부른다.\n현재값: ' + now
-    return NOTE + '이 앱은 카드를 띄우지 못한다. 공고마다 제목에 링크를 걸어 회사, 경력, 지역, 마감, 이유를 글로 보여주고 최대 3개를 고르게 한다.\n현재값: ' + now
+        return NOTE + '공고 카드를 채팅에 띄웠다. 목록을 채팅에 되풀이하지 않는다. 카드에서 골라 달라고 한 문장으로 말한다. ' + also + '그리고 답을 마친다. 고르면 이용자 메시지가 오고, 그때 괄호 안의 번호로 search_jobs(pick)를 부른다.\n현재값: ' + now
+    return NOTE + '이 앱은 카드를 띄우지 못한다. 공고마다 제목에 링크를 걸어 회사, 경력, 지역, 마감, 이유를 글로 보여주고 최대 3개를 고르게 한다. ' + also + '\n현재값: ' + now
 
 
 def pick_jobs(data, ids):

@@ -462,11 +462,15 @@ def find(data, company, title):
     return sorted(out, key=lambda x: (-x[0], x[1]['id']))
 
 
+def remember(word, cond):
+    """약관이 자동 수집을 막는 경력직 플랫폼. 여기에만 올리는 회사가 있어 이용자가 직접 보게 한다."""
+    return [] if (cond or {}).get('kind') == '신입' else ['리멤버 https://career.rememberapp.co.kr/job/postings (열어서 "{}" 검색. 여기에만 올린 경력 공고가 있다)'.format(word)]
+
+
 def shortcuts(word):
     q = quote(word)
     return ['사람인 https://www.saramin.co.kr/zf_user/search?searchword=' + q, '잡코리아 https://www.jobkorea.co.kr/Search/?stext=' + q,
-            '링크드인 https://www.linkedin.com/jobs/search/?location=South%20Korea&keywords=' + q,
-            '스펙업 https://cafe.naver.com/specup', '공준모 https://cafe.naver.com/gongjunmo']
+            '링크드인 https://www.linkedin.com/jobs/search/?location=South%20Korea&keywords=' + q]
 
 
 def watch_item(url, company):

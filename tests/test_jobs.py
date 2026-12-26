@@ -274,6 +274,24 @@ def test_company_only_shows_every_job(monkeypatch):
     assert '찾지 못했다' in server.search_jobs(company='없는회사')
 
 
+def test_points_to_places_it_does_not_read(monkeypatch):
+    """자동으로 못 읽는 곳에만 있는 공고를 "없다"고 하지 않는다."""
+    link = 'https://career.rememberapp.co.kr/job/postings'
+    seed(monkeypatch, [row('가람전자', '재무회계 담당자', 'https://a.com/1', exp='경력 3년 이상', loc='서울')])
+    for name, site in (('농심', 'https://recruit.nongshim.com/'), ('(주)농심', 'https://recruit.nongshim.com/'), ('에이피알', 'https://apr-careers.com/'), ('APR', 'https://apr-careers.com/'), ('삼양식품㈜', 'https://samyangroundsquare.ninehire.site/')):
+        text = server.search_jobs(company=name)
+        assert '없다는 뜻이 아니다' in text and site in text and link in text and '"{}"'.format(name) in text, name
+    assert link in server.search_jobs(company='가람전자')            # 찾은 공고가 있어도 거기에만 있는 것이 더 있을 수 있다
+    assert link in server.search_jobs(keywords=['회계']) and '"회계"' in server.search_jobs(keywords=['회계'])
+    for app in (True, False):
+        monkeypatch.setattr(server, 'client_supports_apps', lambda ctx, app=app: app)
+        assert link in server.job_cards(None, [server.Pick(id=next(iter(jobs.load()['rows'])))])  # 카드만 띄우고 끝내면 안내가 사라진다
+    data = core.load()
+    data['conditions'] = {**COND, 'kind': '신입'}
+    core.save(data)
+    assert link not in server.search_jobs(keywords=['회계'])         # 리멤버는 경력직 플랫폼이다
+
+
 def test_email_is_not_an_ai_ban():
     assert core.writing_rule('우편, 방문 접수 및 E-mail을 통한 지원서 제출은 불가합니다') == ('', '')
     assert core.writing_rule('생성형 AI를 사용한 지원서는 불이익이 있습니다')[0] == '금지'
@@ -412,3 +430,23 @@ def test_careerlink():
     got = sources.system_for('kbstar.careerlink.kr')('kbstar.careerlink.kr', 'KB국민은행')(Fake())
     assert [(r['title'], r['exp'], r['end']) for r in got] == [('손익 관리', '경력 4~10년', '상시'), ('신입 공채', '신입', '2027-01-09')]  # 마감된 공고는 뺀다
     assert sources.posting_of(Fake(), got[0])[0] == '팀 소개'
+
+
+@pytest.mark.parametrize('label,kind,exp,contract', [
+    ('흥국생명', 'CAREER', '경력', ''), ('Tech', 'NEW_CAREER', '신입/경력', ''), ('수시', 'FIELD_DIFFERENCE', '', ''), ('현장직(계약직)', 'NEW', '신입', '계약직'),
+    ('정규직', 'CAREER', '경력', '정규직'), ('경력 5년 이상', 'CAREER', '경력 5년 이상', ''), ('', 'ANY', '경력무관', ''), ('채용연계형 인턴', 'NEW', '채용연계형 인턴', '인턴')])
+def test_company_label_is_not_experience(label, kind, exp, contract):
+    """이 채용 시스템의 분류 칸은 회사가 마음대로 쓴다(2026-12-26, 태광 21건이 경력 칸에 계열사 이름으로 나왔다)."""
+    item = {'title': '회계 담당자', 'submissionStatus': 'IN_SUBMISSION', 'positionSn': 1, 'classificationCode': label, 'careerType': kind, 'tagList': [{'tagName': label}]}
+
+    class One:
+        def json(self, *a, **k):
+            return {'list': [item], 'pagination': {'totalPages': 1}}
+    got = sources.recruiter('a.recruiter.co.kr', '가람')(One())[0]
+    assert got['exp'] == exp and jobs.contract_type(got) == contract and label in got['duties']
+
+
+def test_mobis_place_is_not_the_team():
+    page = '<a href="/jobs-view?seq=1" class="job-item"><p class="career">신입-연구직</p><p class="integrated">채용</p><p class="tit">R&amp;D전략</p><div class="info-wrap02"><p>FTCI</p><p>연구기획/전략</p><p>마북연구소</p></div><p class="date">2026-12-16 - 2026-12-28 11:00</p></a>'
+    got = sources.mobis(Fake(page))[0]
+    assert got['loc'] == '마북연구소' and '연구기획' in got['duties']
