@@ -101,7 +101,7 @@ hermes mcp add jiwon-jjak -- uvx jiwon-jjak@latest
 openclaw mcp add jiwon-jjak --command uvx --arg jiwon-jjak@latest
 ```
 
-쓰는 앱의 줄 하나만 넣는다. Hermes가 도구를 모두 켤지 물으면 Enter를 누른다. 이 네 앱의 터미널과 메신저에서는 카드 대신 글로 묻고 답한다. 같은 컴퓨터에서는 저장 폴더가 같아서 앱을 바꿔도 이어 쓸 수 있다.
+쓰는 앱의 줄 하나만 넣는다. Hermes가 도구를 모두 켤지 물으면 Enter를 누른다. 이 네 앱의 터미널과 메신저, Codex 데스크톱 앱에서는 카드 대신 글로 묻고 답한다. 같은 컴퓨터에서는 저장 폴더가 같아서 앱을 바꿔도 이어 쓸 수 있다.
 
 이 방식도 켤 때마다 새 버전을 확인한다. 인터넷이 없을 때 쓰려면 `uvx jiwon-jjak@latest`를 `uvx --offline jiwon-jjak`로 바꾼다.
 

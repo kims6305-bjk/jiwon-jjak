@@ -280,3 +280,20 @@ def test_match_and_jot(tmp_path):
             await call(c, 'delete', card_ids=['E2'])
             assert '필수 · 모름: 전산세무 1급' in await call(c, 'match_job', job_id='J1')  # 근거가 사라지면 다시 모름
     asyncio.run(run())
+
+
+@pytest.mark.parametrize('name,card', [('claude-ai', True), ('codex-mcp-client', False)])
+def test_codex_asks_in_text_even_if_it_claims_cards(tmp_path, name, card):
+    """Codex 앱은 카드를 띄운다고 알리고도 안 띄울 때가 있다(2026-12-26, 윈도우 이용자가 빈 화면에서 멈췄다). 입력창도 띄우지 않고 글로 묻는다."""
+    from mcp_types import Implementation
+
+    async def never(*a):
+        raise AssertionError('입력창을 띄웠다')
+
+    async def go():
+        async with Client(server(tmp_path), elicitation_callback=never, client_info=Implementation(name=name, version='1'),
+                          extensions=[advertise('io.modelcontextprotocol/ui', {'mimeTypes': ['text/html;profile=mcp-app']})]) as c:
+            return (await c.call_tool('set_conditions', {})).content[0].text
+    out = asyncio.run(go())
+    assert ('띄웠다' in out) is card and '희망 직무' in out
+    assert not card or '안 보이면' in out  # 카드가 안 뜨는 다른 앱에서도 길을 잃지 않는다

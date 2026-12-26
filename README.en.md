@@ -84,7 +84,7 @@ hermes mcp add jiwon-jjak -- uvx jiwon-jjak@latest
 openclaw mcp add jiwon-jjak --command uvx --arg jiwon-jjak@latest
 ```
 
-Use the one line for your app. Press Enter when Hermes asks whether to enable all tools. In a terminal or messenger it asks in text instead of showing cards. Apps on the same computer share the same saved data.
+Use the one line for your app. Press Enter when Hermes asks whether to enable all tools. In a terminal, a messenger or the Codex desktop app it asks in text instead of showing cards. Apps on the same computer share the same saved data.
 
 This also checks for a new version at every start. To run offline, use `uvx --offline jiwon-jjak` instead.
 

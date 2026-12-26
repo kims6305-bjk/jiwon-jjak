@@ -244,14 +244,27 @@ class Skipped(BaseModel):
     reason: str
 
 
+HIDDEN = '답 끝에 "카드가 안 보이면 \'안 보여\'라고 말해 주세요"를 붙인다. 안 보인다고 하면 카드 얘기를 되풀이하지 말고 같은 내용을 글로 보여주고 묻는다. '
+
+
+def is_codex(ctx):
+    who = ctx.request_context.session.client_params
+    return bool(who) and 'codex' in who.client_info.name.lower()
+
+
+def shows_cards(ctx):
+    """Codex 앱은 카드를 띄운다고 알리고도 안 띄울 때가 있다(openai/codex 21019, 36765). 이용자가 빈 화면에서 멈추므로 글로 묻는다."""
+    return client_supports_apps(ctx) and not is_codex(ctx)
+
+
 def ask_conditions(ctx: Context, conditions: Conditions | None = None) -> Elicit[Conditions] | Conditions | Skipped:
     if conditions:
         return conditions
-    if client_supports_apps(ctx):
+    if shows_cards(ctx):
         return Skipped(reason='card')  # Claude Desktop은 입력창 대신 카드가 뜬다
     caps = ctx.client_capabilities
     form = caps and caps.elicitation
-    if form is None or not form or (form.url is not None and form.form is None):
+    if is_codex(ctx) or form is None or not form or (form.url is not None and form.form is None):
         return Skipped(reason='no_form')
     return Elicit('지원 조건을 알려주세요. 이 컴퓨터에만 저장합니다.', Conditions)
 
@@ -265,10 +278,10 @@ def set_conditions(answer: Annotated[AcceptedElicitation | DeclinedElicitation |
     c = answer.data
     if isinstance(c, Skipped) and c.reason == 'card':
         now = core.load()['conditions']
-        return ('체크 카드를 채팅에 띄웠다. 카드에서 고르고 저장을 눌러 달라고 한 문장만 말하고 답을 마친다. 저장하면 이용자 메시지가 오고, 그때 start를 불러 이어 간다. '
+        return ('체크 카드를 채팅에 띄웠다. ' + HIDDEN + '카드에서 고르고 저장을 눌러 달라고 한 문장만 말하고 답을 마친다. 저장하면 이용자 메시지가 오고, 그때 start를 불러 이어 간다. '
                 '카드가 안 보인다고 하면: ' + ASK + ('\n현재값: ' + json.dumps(card_values(now), ensure_ascii=False) if now else ''))
     if isinstance(c, Skipped):
-        return '이 앱은 입력창을 지원하지 않는다. ' + ASK
+        return '이 앱에서는 입력창을 지원하지 않는다. 글로 묻는다. 카드나 저장 단추를 누르라고 하지 않는다. ' + ASK
     total, role = c.total_years * 12 + c.total_months, c.role_years * 12 + c.role_months
     if periods:
         rows = [{'period': '{} ~ {}'.format(p.start, p.end), 'same': p.same_role} for p in periods]
@@ -448,8 +461,8 @@ def experience_cards(ctx: Context, ids: list[str] | None = None, reply: Literal[
             confirm(c, '카드에서 누름: ' + reply)
         core.save(data)
     now = json.dumps({'items': [card_item(i, store[i]) for i in sorted(ids or store, key=lambda i: (1, 0, 2)[STATES.index(card_state(store[i]))])]}, ensure_ascii=False)
-    if client_supports_apps(ctx):
-        return '경험 카드를 채팅에 띄웠다. 내용을 채팅에 되풀이하지 않는다. 카드에서 확인해 달라고 한 문장만 말하고 답을 마친다. 다 보면 이용자 메시지가 오고, 그때 start를 불러 이어 간다.\n현재값: ' + now
+    if shows_cards(ctx):
+        return '경험 카드를 채팅에 띄웠다. ' + HIDDEN + '내용을 채팅에 되풀이하지 않는다. 카드에서 확인해 달라고 한 문장만 말하고 답을 마친다. 다 보면 이용자 메시지가 오고, 그때 start를 불러 이어 간다.\n현재값: ' + now
     return '이 앱은 카드를 띄우지 못한다. 각 카드의 내용과 숫자를 글로 보여주고 "맞아요 / 고칠게요 / 쓰지 마세요"를 물은 뒤 profile(action="confirm")을 부른다.\n현재값: ' + now
 
 
@@ -721,8 +734,8 @@ def job_cards(ctx: Context, picks: Annotated[list[Pick], Field(min_length=1, max
     items.sort(key=lambda i: any(x != '규모 모름' for x in i['ask']))  # 확인할 것이 있는 공고는 아래에 따로 묶는다
     now = json.dumps({'items': items}, ensure_ascii=False)
     also = ''.join('자동으로 읽지 않는 곳도 한 줄로 알리고 주소를 링크로 준다: {}. '.format(x) for x in jobs.remember((words or [cond.get('role', '')])[0], cond))
-    if client_supports_apps(ctx):
-        return NOTE + '공고 카드를 채팅에 띄웠다. 목록을 채팅에 되풀이하지 않는다. 카드에서 골라 달라고 한 문장으로 말한다. ' + also + '그리고 답을 마친다. 고르면 이용자 메시지가 오고, 그때 괄호 안의 번호로 search_jobs(pick)를 부른다.\n현재값: ' + now
+    if shows_cards(ctx):
+        return NOTE + '공고 카드를 채팅에 띄웠다. ' + HIDDEN + '목록을 채팅에 되풀이하지 않는다. 카드에서 골라 달라고 한 문장으로 말한다. ' + also + '그리고 답을 마친다. 고르면 이용자 메시지가 오고, 그때 괄호 안의 번호로 search_jobs(pick)를 부른다.\n현재값: ' + now
     return NOTE + '이 앱은 카드를 띄우지 못한다. 공고마다 제목에 링크를 걸어 회사, 경력, 지역, 마감, 이유를 글로 보여주고 최대 3개를 고르게 한다. ' + also + '\n현재값: ' + now
 
 
@@ -1024,8 +1037,8 @@ def answers(ctx: Context, job_id: str, question: int = 0, text: str = '', seen: 
     if more:
         job['asked_orgs'] = True
         core.save(data)
-    if client_supports_apps(ctx):
-        return more + '문항 카드를 채팅에 띄웠다. 카드에 보이는 글을 채팅에 되풀이하지 않는다. "근거 확인 전"인 문항은 맞는 경험 카드를 찾아 같은 글을 check_draft로 다시 보낸다(written_by_user=true).\n현재값: ' + now
+    if shows_cards(ctx):
+        return more + '문항 카드를 채팅에 띄웠다. ' + HIDDEN + '카드에 보이는 글을 채팅에 되풀이하지 않는다. "근거 확인 전"인 문항은 맞는 경험 카드를 찾아 같은 글을 check_draft로 다시 보낸다(written_by_user=true).\n현재값: ' + now
     return more + '이 앱은 카드를 띄우지 못한다. 문항마다 제목, 글자수/제한, 초안 전문을 나눠서 글로 보여준다. 초안이 없으면 문항과 제한만 보여준다.\n현재값: ' + now
 
 
@@ -1176,8 +1189,8 @@ def interview_cards(ctx: Context, job_id: str, question: int = 0, answer: str = 
         core.save(data)
     items = [{'n': n, **{k: q[k] for k in ('text', 'kind', 'why', 'points', 'answer')}, 'look': core.answer_gaps(data, job, q) if q['answer'] else []} for n, q in enumerate(rows, 1)]
     now = json.dumps({'job_id': job_id, 'company': job['company'], 'title': job['title'], 'items': items}, ensure_ascii=False)
-    if client_supports_apps(ctx):
-        return '면접 카드를 채팅에 띄웠다. 질문을 채팅에 되풀이하지 않는다. 답이 있으면 start(step="interview")의 "답변 보기"대로 봐 준다. 없으면 카드에 답을 적어 달라고 한 문장만 말하고 마친다.\n현재값: ' + now
+    if shows_cards(ctx):
+        return '면접 카드를 채팅에 띄웠다. ' + HIDDEN + '질문을 채팅에 되풀이하지 않는다. 답이 있으면 start(step="interview")의 "답변 보기"대로 봐 준다. 없으면 카드에 답을 적어 달라고 한 문장만 말하고 마친다.\n현재값: ' + now
     return '이 앱은 카드를 띄우지 못한다. 질문을 하나씩 채팅으로 묻고, 답을 받으면 interview_cards(question, answer)로 저장한 뒤 다른 점을 알려 준다.\n현재값: ' + now
 
 

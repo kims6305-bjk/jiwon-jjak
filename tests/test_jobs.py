@@ -284,7 +284,7 @@ def test_points_to_places_it_does_not_read(monkeypatch):
     assert link in server.search_jobs(company='가람전자')            # 찾은 공고가 있어도 거기에만 있는 것이 더 있을 수 있다
     assert link in server.search_jobs(keywords=['회계']) and '"회계"' in server.search_jobs(keywords=['회계'])
     for app in (True, False):
-        monkeypatch.setattr(server, 'client_supports_apps', lambda ctx, app=app: app)
+        monkeypatch.setattr(server, 'shows_cards', lambda ctx, app=app: app)
         assert link in server.job_cards(None, [server.Pick(id=next(iter(jobs.load()['rows'])))])  # 카드만 띄우고 끝내면 안내가 사라진다
     data = core.load()
     data['conditions'] = {**COND, 'kind': '신입'}
