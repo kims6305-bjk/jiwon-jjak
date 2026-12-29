@@ -229,8 +229,8 @@ def page(name):
 
 
 class Period(BaseModel):
-    start: str = Field(pattern=r'^\d{4}[.\-]\d{1,2}$', description='입사 연월. 예: 2020.01')
-    end: str = Field(default='재직 중', description='퇴사 연월. 다니는 중이면 재직 중')
+    start: str = Field(pattern=r'^\d{4}[.\-]\d{1,2}(?:[.\-]\d{1,2})?$', description='입사 연월. 예: 2020.01')
+    end: str = Field(default='재직 중', pattern=r'^(?:\d{4}[.\-]\d{1,2}(?:[.\-]\d{1,2})?|현재|(?:현재 ?)?재직 ?중)$', description='퇴사 연월. 다니는 중이면 재직 중')
     same_role: bool = Field(default=False, description='희망 직무로 일했으면 true. 이용자가 말한 것만')
 
 
@@ -352,7 +352,7 @@ class Card(BaseModel):
     actions: str = Field(default='', description='이용자가 직접 한 일')
     scene: str = Field(default='', description='막혔던 일, 그때 한 판단과 이유, 기억나는 장면. 이용자가 말한 것만')
     result: str = Field(default='', description='결과와 숫자. 계산한 값도 적어야 자소서에 쓸 수 있다')
-    extra: str = Field(default='', description='자격증, 도구, 배운 점')
+    extra: str = Field(default='', description='도구, 자격증, 배운 점')
     source: str = Field(default='대화', description='파일명 또는 대화')
 
 
@@ -394,13 +394,15 @@ def profile(action: Literal['list', 'get', 'save', 'jot', 'confirm'], cards: lis
         core.save(data)
         if action == 'jot':
             c = store[saved[-1]]
-            miss = next((q for k, q in JOT if not c[k]), '')
+            miss = next((q for k, q in JOT if not c[k] or k == 'result' and core.no_number(c)), '')
             return '적어 둠(확인 전): {}. 오늘은 {}\n[다음] {} 조건이나 공고는 묻지 않는다.'.format(', '.join(saved), core.today(), (
                 '적었다고 한 문장으로 알리고 이것 하나만 묻는다: "{}" 답하면 profile(get)으로 읽은 카드에 더해 같은 번호로 다시 jot 하고, 답이 없으면 그대로 둔다.'.format(miss) if miss and not any(x.id for x in cards) else '적었다고 한 문장으로 알리고 마친다.'))
         lack = [store[k]['title'] for k in saved if store[k]['actions'] and not (store[k]['share'] and store[k]['scene'])]
         out = ['저장함(확인 전): ' + ', '.join('{}({})'.format(store[k]['title'], k) for k in saved)]
         out += ['몫은 저장하지 않았다. 답 하나를 여러 경험에 넣을 수 없다. 카드에서 경험마다 고르게 한다'] if len(blank) > 1 else []
         out += ['빠진 것(몫이나 막혔던 일)이 있는 경험: ' + ', '.join(lack)] if lack else []
+        plain = [store[k]['title'] for k in saved if store[k]['actions'] and core.no_number(store[k])]
+        out += ['결과에 숫자가 없는 경험: {}. 카드가 묻는다. 숫자를 짐작해 채우지 않는다'.format(', '.join(plain))] if plain else []
         out += ['[다음] ' + (not data['jobs'] and unread(data) or 'experience_cards로 카드를 띄운다. 빠진 것은 카드에 있는 칸이 묻는다. 채팅으로 물을 때는 경험 이름으로, 한 번에 하나만 묻는다. 번호(E1)는 이용자에게 말하지 않는다')]
         return '\n'.join(out)
     if not ids or not user_reply.strip():
@@ -427,7 +429,7 @@ def confirm(c, reply):
 def card_item(key, c):
     """화면에 보일 카드 한 장. mark는 이용자가 본 내용과 저장된 내용이 같은지 볼 때 쓴다."""
     body = {k: c.get(k) or '' for k in Card.model_fields if k not in ('id', 'source')}
-    return {'id': key, **body, 'state': card_state(c), 'mark': hashlib.sha1(json.dumps(body, sort_keys=True).encode()).hexdigest()[:10]}
+    return {'id': key, **body, 'state': card_state(c), 'plain': core.no_number(c), 'mark': hashlib.sha1(json.dumps(body, sort_keys=True).encode()).hexdigest()[:10]}
 
 
 @mcp.resource(EXPERIENCE, mime_type=APP_MIME_TYPE, meta={'ui': {'prefersBorder': True}})
@@ -463,7 +465,7 @@ def experience_cards(ctx: Context, ids: list[str] | None = None, reply: Literal[
     now = json.dumps({'items': [card_item(i, store[i]) for i in sorted(ids or store, key=lambda i: (1, 0, 2)[STATES.index(card_state(store[i]))])]}, ensure_ascii=False)
     if shows_cards(ctx):
         return '경험 카드를 채팅에 띄웠다. ' + HIDDEN + '내용을 채팅에 되풀이하지 않는다. 카드에서 확인해 달라고 한 문장만 말하고 답을 마친다. 다 보면 이용자 메시지가 오고, 그때 start를 불러 이어 간다.\n현재값: ' + now
-    return '이 앱은 카드를 띄우지 못한다. 각 카드의 내용과 숫자를 글로 보여주고 "맞아요 / 고칠게요 / 쓰지 마세요"를 물은 뒤 profile(action="confirm")을 부른다.\n현재값: ' + now
+    return '이 앱은 카드를 띄우지 못한다. plain이 true인 카드는 결과를 숫자로 말할 수 있는지 먼저 한 번 묻고, 모르면 넘어간다. 각 카드의 내용과 숫자를 글로 보여주고 "맞아요 / 고칠게요 / 쓰지 마세요"를 물은 뒤 profile(action="confirm")을 부른다.\n현재값: ' + now
 
 
 def known(store, ids):
@@ -473,17 +475,24 @@ def known(store, ids):
 
 
 @tool('삭제', destroys=True, where=False)
-def delete(card_ids: list[str] | None = None, everything: bool = False, user_reply: str = '') -> str:
-    """경험 카드(card_ids)나 저장한 내용 전체(everything=true: 조건·카드·공고·초안·완성본)를 지운다. 이용자가 지워 달라고 했을 때만 부른다. 전체 삭제는 먼저 user_reply 없이 불러 안내하고, 이용자의 확인 답을 user_reply에 넣어 다시 부른다."""
+def delete(card_ids: list[str] | None = None, job_ids: list[str] | None = None, everything: bool = False, user_reply: str = '') -> str:
+    """경험 카드(card_ids), 공고(job_ids: 그 공고의 문항·글·면접 답변도 같이), 저장한 내용 전체(everything=true: 조건·카드·공고·초안·완성본)를 지운다. 이용자가 지워 달라고 했을 때만 부른다. 글이 있는 공고와 전체 삭제는 먼저 user_reply 없이 불러 안내하고, 이용자의 확인 답을 user_reply에 넣어 다시 부른다."""
     data = core.load()
     if not everything:
-        if not card_ids:
-            raise ValueError('지울 card_ids가 필요하다')
-        known(data['cards'], card_ids)
-        for i in set(card_ids):
+        if not card_ids and not job_ids:
+            raise ValueError('지울 card_ids나 job_ids가 필요하다')
+        known(data['cards'], card_ids or [])
+        picked = {i: get_job(data, i) for i in job_ids or []}
+        written = [j['company'] for i, j in picked.items() if any(j['drafts'].values()) or any(q['answer'] for q in j.get('interview', [])) or i in data['career']]
+        if written and not user_reply.strip():
+            return '아직 지우지 않았다. {}에 쓴 글이나 면접 답변이 있고, 공고를 지우면 같이 지워진다. 이용자에게 확인받고 그 답을 user_reply에 넣어 다시 부른다. 이미 저장한 워드 파일은 남는다.'.format(', '.join(written))
+        for i in set(card_ids or []):
             del data['cards'][i]
+        for i in picked:
+            del data['jobs'][i]
+            data['career'].pop(i, None)
         core.save(data)
-        return '삭제함: ' + ', '.join(card_ids)
+        return '삭제함: ' + ', '.join((card_ids or []) + ['{} {}'.format(j['company'], j['title']) for j in picked.values()])
     if not user_reply.strip():
         return ('조건, 경험 카드, 공고, 초안, 저장한 자소서를 모두 지운다. "내 파일" 폴더의 원본은 남긴다. '
                 '이용자에게 확인받고 그 답을 user_reply에 넣어 다시 부른다.')
@@ -553,10 +562,13 @@ def add_job(company: str = '', title: str = '', posting: str = '', experience: s
         web = sources.Web()
         r = next((x for x in jobs.load()['rows'].values() if x['url'] == url), None) or sources.link_row(web, url)
         r = {**r, 'company': company.strip() or r['company'] or job['company'], 'title': title.strip() or r['title'] or job['title']}
+        r['company'] = jobs.title_company(r['title']) or NO_COMPANY if r['company'] == NO_COMPANY else r['company']
         out, pictures = open_posting(data, web, r, job_id)
         core.save(data)
         return with_pictures([NOTE.strip()] + out + checked + ['[다음] ' + ('회사명과 공고 제목을 위 글에서 찾아 add_job(job_id="{}", company=..., title=...)으로 채운다. 정말 없을 때만 묻는다. '.format(job_id) if job['company'] == NO_COMPANY else '') + AFTER_POSTING + (
             '' if job['questions'] else next_step(data, job_id)[0] if no_questions else ASK_QUESTIONS)], pictures)
+    if job['company'] == NO_COMPANY:
+        job['company'] = jobs.title_company(job['title']) or NO_COMPANY
     out = describe_job(data, job_id, job)
     core.save(data)
     return '\n'.join(out[:-1] + checked + out[-1:])
@@ -720,23 +732,25 @@ def jobs_page() -> str:
     return page('jobs.html')
 
 
-@tool('공고 카드', read=True, card=JOBS)
+@tool('공고 카드', read=True, web=True, card=JOBS)
 def job_cards(ctx: Context, picks: Annotated[list[Pick], Field(min_length=1, max_length=8)]) -> str:
     """search_jobs로 찾은 공고를 카드로 보여주고 이용자가 눌러서 고르게 한다. 이용자에게 잘 맞는 순서로 넣는다."""
-    data, rows = core.load(), jobs.load()['rows']
-    cond, words = data['conditions'] or {}, data.get('keywords') or []
+    data, found = core.load(), jobs.load()
+    rows, cond, words = found['rows'], data['conditions'] or {}, data.get('keywords') or []
     listed = jobs.listed_companies() if cond.get('listed', '상관없음') != '상관없음' else {}
-    items = []
-    for p in {p.id: p for p in picks}.values():
+    items, picks = [], list({p.id: p for p in picks}.values())
+    for p in picks:
         if p.id not in rows:
             raise ValueError('없는 공고 번호: ' + p.id)
+    jobs.enrich(found, [rows[p.id] for p in picks])  # 본문을 못 가져오는 공고를 고르기 전에 알린다
+    for p in picks:
         items.append({**jobs.brief(rows[p.id]), 'why': p.why.strip(), 'ask': jobs.judge(rows[p.id], cond, words, listed)[1] if cond else []})
     items.sort(key=lambda i: any(x != '규모 모름' for x in i['ask']))  # 확인할 것이 있는 공고는 아래에 따로 묶는다
     now = json.dumps({'items': items}, ensure_ascii=False)
     also = ''.join('자동으로 읽지 않는 곳도 한 줄로 알리고 주소를 링크로 준다: {}. '.format(x) for x in jobs.remember((words or [cond.get('role', '')])[0], cond))
     if shows_cards(ctx):
         return NOTE + '공고 카드를 채팅에 띄웠다. ' + HIDDEN + '목록을 채팅에 되풀이하지 않는다. 카드에서 골라 달라고 한 문장으로 말한다. ' + also + '그리고 답을 마친다. 고르면 이용자 메시지가 오고, 그때 괄호 안의 번호로 search_jobs(pick)를 부른다.\n현재값: ' + now
-    return NOTE + '이 앱은 카드를 띄우지 못한다. 공고마다 제목에 링크를 걸어 회사, 경력, 지역, 마감, 이유를 글로 보여주고 최대 3개를 고르게 한다. ' + also + '\n현재값: ' + now
+    return NOTE + '이 앱은 카드를 띄우지 못한다. 공고마다 제목에 링크를 걸어 회사, 경력, 지역, 마감, 이유를 글로 보여주고 최대 3개를 고르게 한다. paste가 true인 공고는 고르면 공고 글을 직접 붙여넣어야 한다고 미리 알린다. ' + also + '\n현재값: ' + now
 
 
 def pick_jobs(data, ids):

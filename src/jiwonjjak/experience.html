@@ -32,8 +32,8 @@ dd{margin:0;white-space:pre-line}
 <div id="note" role="status" aria-live="polite">준비 중…</div>
 <script>
 /*BRIDGE*/
-const ROWS = [['role', '맡은 역할'], ['actions', '한 일'], ['scene', '막혔던 일'], ['result', '결과'], ['extra', '그 밖에']];
-const HELP = {role: '예: 결산 담당', extra: '자격증, 도구, 배운 점', scene: '막혔던 일과 그때 한 판단, 그 이유', result: '달라진 점과 숫자'};
+const ROWS = [['role', '맡은 역할'], ['actions', '한 일'], ['scene', '막혔던 일'], ['result', '결과'], ['extra', '도구·자격·배운 점']];
+const HELP = {role: '예: 결산 담당', extra: '예: 엑셀 피벗, 전산세무 2급', scene: '막혔던 일과 그때 한 판단, 그 이유', result: '달라진 점과 숫자'};
 const SHARE = [['혼자', '혼자 했어요'], ['같이', '같이 했어요'], ['보조', '도왔어요']];
 const cards = new Map();
 
@@ -68,12 +68,13 @@ function view(c) {
   c.editing = false;
   const i = c.item, on = i.state === '확인됨', off = i.state === '쓰지 않음';
   const shares = () => SHARE.map(([v, t]) => el('label', {}, el('input', {type: 'radio', name: i.id + '_pick', value: v}), t));
-  const got = off ? {} : {...(i.share ? {} : {share: shares()}), ...(i.scene ? {} : {scene: el('textarea', {id: i.id + '_ask', placeholder: '떠오르는 대로 짧게 적어도 돼요'})})};
-  const added = () => ({share: got.share ? (got.share.map(l => l.firstChild).find(x => x.checked) || {value: ''}).value : i.share, scene: got.scene ? got.scene.value.trim() : i.scene});
+  const got = off ? {} : {...(i.share ? {} : {share: shares()}), ...(i.scene ? {} : {scene: el('textarea', {id: i.id + '_ask', placeholder: '떠오르는 대로 짧게 적어도 돼요'})}), ...(i.plain && !on ? {result: el('textarea', {id: i.id + '_num', placeholder: '예: 문의가 하루 30건에서 약 20건으로 줄었어요'})} : {})};
+  const added = () => ({share: got.share ? (got.share.map(l => l.firstChild).find(x => x.checked) || {value: ''}).value : i.share, scene: got.scene ? got.scene.value.trim() : i.scene, result: [i.result, got.result ? got.result.value.trim() : ''].filter(Boolean).join('\n')});
   const more = [...(got.share ? [el('fieldset', {}, el('legend', {textContent: '누가 했나요?'}), el('div', {className: 'opts'}, ...got.share))] : []),
-    ...(got.scene ? [el('div', {}, el('label', {className: 'name', htmlFor: got.scene.id, textContent: '막혔던 일이 있었나요? 어떻게 하기로 했고, 왜 그랬나요?'}), got.scene)] : [])];
-  const okay = () => { const a = added(); return a.share === i.share && a.scene === i.scene ? reply(c, '맞아요') : reply(c, '고칠게요', {...Object.fromEntries(['title', 'org', 'period', ...ROWS.map(r => r[0])].map(k => [k, i[k]])), ...a}); };
-  c.typed = () => { const a = added(); return a.share !== i.share || a.scene !== i.scene; };
+    ...(got.scene ? [el('div', {}, el('label', {className: 'name', htmlFor: got.scene.id, textContent: '막혔던 일이 있었나요? 어떻게 하기로 했고, 왜 그랬나요?'}), got.scene)] : []),
+    ...(got.result ? [el('div', {}, el('label', {className: 'name', htmlFor: got.result.id, textContent: '결과를 숫자로 말할 수 있나요? 전과 후, 건수, 걸린 시간처럼요. 어림이면 "약"을 붙여 주세요.'}), got.result)] : [])];
+  const okay = () => { const a = added(); return a.share === i.share && a.scene === i.scene && a.result === i.result ? reply(c, '맞아요') : reply(c, '고칠게요', {...Object.fromEntries(['title', 'org', 'period', ...ROWS.map(r => r[0])].map(k => [k, i[k]])), ...a}); };
+  c.typed = () => { const a = added(); return a.share !== i.share || a.scene !== i.scene || a.result !== i.result; };
   c.box.className = off ? 'item off' : 'item';
   c.title = el('h2', {tabIndex: -1, textContent: i.title});
   c.msg = el('p', {className: 'msg'});

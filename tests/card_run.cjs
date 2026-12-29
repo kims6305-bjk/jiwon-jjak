@@ -63,14 +63,16 @@ window.show = (html, result, theme) => {
   await f.getByLabel('상장', { exact: true }).check(); await f.getByLabel('정규직', { exact: true }).check(); await f.getByLabel(/기존 자소서/).check();
   await shot('1_경력');
   // 기간으로 계산하기: core.worked_months와 같은 값(겹친 달 한 번, 쉰 달 빼기)
-  await f.getByText('총 경력을 기간으로 계산하기').click();
-  await f.locator('#from1').fill('2020.01'); await f.locator('#to1').fill('2019.12'); await f.getByText('2020.01처럼 적어 주세요').waitFor();
-  await f.locator('#to1').fill('2020-12');
+  await f.getByText('총 경력을 모르면').click(); assert(!(await f.locator('#total_years').isVisible())); // 두 번 묻지 않는다
+  await f.locator('#from1').fill('2020.01'); await f.locator('#to1').fill('2019.12'); await f.locator('#sum.bad', { hasText: '2020.01처럼 적어 주세요' }).waitFor();
+  await f.locator('#save').click(); await has('2020.01처럼'); assert(!fs.existsSync(path.join(home, 'data.json')));  // 틀린 기간을 두고 옛 값으로 저장하지 않는다
+  await f.locator('#from1').fill('2020.01.15'); await f.locator('#to1').fill('2020-12-31');
   await f.locator('#addjob').click(); await f.locator('#from2').fill('2020.07'); await f.locator('#to2').fill('2021년 6월'); await f.getByLabel('희망 직무였어요').nth(1).uncheck();
   await f.locator('#addjob').click(); await f.locator('#from3').fill('2022.1'); await f.locator('#to3').fill('2022.03');
   await f.getByText('총 경력 1년 9개월 · 희망 직무 1년 3개월').waitFor(); await shot('1b_기간계산');
   assert.deepEqual(await Promise.all(['total_years', 'total_months', 'role_years', 'role_months'].map(k => f.locator('#' + k).inputValue())), ['1', '9', '1', '3']);
   await f.getByLabel('재직 중').nth(2).check(); const y = new Date(); await f.getByText(`총 경력 ${Math.floor((18 + (y.getFullYear() - 2022) * 12 + y.getMonth() + 1) / 12)}년 ${(18 + (y.getFullYear() - 2022) * 12 + y.getMonth() + 1) % 12}개월`).waitFor();
+  await f.getByText('총 경력을 모르면').click();
   await f.locator('#total_years').fill('5'); await f.locator('#total_months').fill('8'); await f.locator('#role_years').fill('5'); await f.locator('#role_months').fill('0');
   await f.locator('#save').click(); await has('저장함: 경력');
   await shot('2_저장');
@@ -186,16 +188,17 @@ window.show = (html, result, theme) => {
   await call('profile', { action: 'save', cards: [{ title: '전산 양식 정리', org: '가온식품', actions: '양식을 하나로 모았다' }] });
   await view('experience_cards', { ids: ['E2', 'E4'] }, 'light');
   const four = f.locator('article', { hasText: '전산 양식 정리' });
-  await four.getByLabel('도왔어요').check(); await four.getByRole('textbox').fill('부서가 싫어해서 칸 하나만 더했다');
+  await four.getByLabel('도왔어요').check(); await four.getByLabel('막혔던 일이 있었나요').fill('부서가 싫어해서 칸 하나만 더했다'); await four.getByLabel('결과를 숫자로').fill('입력이 30분에서 약 10분으로 줄었다'); await shot('9a_경험_숫자질문');
   await f.locator('#go').click(); await has('적던 카드를 먼저 저장해 주세요');
   await four.getByRole('button', { name: /맞아요$/ }).click(); await four.locator('.badge', { hasText: '확인됨' }).waitFor();
   assert.deepEqual([read().cards.E4.share, read().cards.E4.scene, read().cards.E4.actions, read().cards.E4.confirmed], ['보조', '부서가 싫어해서 칸 하나만 더했다', '양식을 하나로 모았다', true]);
+  assert.equal(read().cards.E4.result, '입력이 30분에서 약 10분으로 줄었다'); assert.equal(await four.getByLabel('결과를 숫자로').count(), 0);
   assert.equal(await note.innerText(), ''); await shot('9b_경험_빠진칸'); await call('delete', { card_ids: ['E4'] });
   await page.setViewportSize({ width: 340, height: 900 }); await view('experience_cards', { ids: ['E1', 'E2'] }, 'dark'); await wide(); await shot('10_경험_좁고어두운화면');
 
   // ---------- 공고 카드 ----------
   const day = n => { const d = new Date(Date.now() + n * 864e5); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
-  const job = (id, company, title, o) => [id, { id, company, title, exp: '', loc: '', end: '', url: 'https://example.com/' + id, duties: '', group: '', via: 'site', seen: day(0), body: '', note: '', ...o }];
+  const job = (id, company, title, o) => [id, { id, company, title, exp: '', loc: '', end: '', url: 'https://example.com/' + id, duties: '', group: '', via: 'site', seen: day(0), body: '', note: '', body_exp: '', paste: id === 'A3', ...o }];
   fs.writeFileSync(path.join(home, '공고.json'), JSON.stringify({ sources: {}, rows: Object.fromEntries([
     job('A1', '(주)가람전자', '재무회계 담당자 경력 채용', { exp: '경력 3~7년', loc: '서울 강남구', end: day(2), group: '가람' }),
     job('A2', '나래물산', '[재무본부] 결산·연결회계 담당 (경력)', { exp: '경력', loc: '경기 성남시', end: day(20), group: '나래' }),
@@ -206,7 +209,8 @@ window.show = (html, result, theme) => {
   await view('job_cards', { picks }, 'light');
   assert(await f.locator('#go').isDisabled()); assert.equal(await f.locator('.group').count(), 1); assert((await item(4).innerText()).includes('연차 안 적힘'));
   assert((await item(1).innerText()).includes('2일 남음')); assert((await item(3).innerText()).includes('오늘 마감')); assert((await item(2).innerText()).includes('상시') && (await item(2).innerText()).split('규모 모름').length === 2);
-  await item(1).getByRole('checkbox').check(); assert.equal((await f.locator('#go').boundingBox()).y, (await f.locator('#more').boundingBox()).y); await item(4).getByText('결산·연결회계').click(); await shot('11_공고');
+  await item(1).getByRole('checkbox').check(); assert.equal((await f.locator('#go').boundingBox()).y, (await f.locator('#more').boundingBox()).y); assert.equal(await f.getByText('자동으로 못 가져와요').count(), 1); assert((await item(2).innerText()).includes('붙여넣어'));  // 고르기 전에 알린다
+  await item(4).getByText('결산·연결회계').click(); await shot('11_공고');
   assert.equal(await f.locator('#go').innerText(), '고른 공고 2개로 준비하기');
   await item(2).getByRole('checkbox').check(); assert(await item(3).getByRole('checkbox').isDisabled()); await item(2).getByRole('checkbox').uncheck();
   await f.locator('#go').click(); await has('채팅으로 보냈어요'); assert((await message()).includes('(A1)') && (await message()).includes('(A2)') && !(await message()).includes('(A3)'));

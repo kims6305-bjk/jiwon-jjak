@@ -161,11 +161,17 @@ SECRET = re.compile(r'영업 ?비밀|기밀|비밀 ?유지')
 INSIDE = re.compile(r'세무 ?조사|통제 ?(?:항목|활동)|거래처|고객사|납품 ?단가|(?:매출|영업이익|수주)[^.\n]{0,8}\d[\d,.]* ?(?:조|억)')
 
 
+# "0 / 1000", "(최대 800)"처럼 '자'를 뺀 글자수 표기
+COUNTER = re.compile(r'(?<![\d/.,])(?!(?:19|20)\d\d\s*/\s*(?:19|20)\d\d)[\d,]{1,6}\s*/\s*(\d{3,5}|\d{1,2},\d{3})(?![\d/.,%가-힣A-Za-z])|최대\s*(\d{3,5}|\d{1,2},\d{3})(?![\d/.,%가-힣A-Za-z])|'
+                     r'(?<![\d.,])(\d{3,5}|\d{1,2},\d{3})\s*(?:이내|이하)(?![가-힣])')
+
+
 def parse_limit(text):
     """글자수의 위쪽 제한. "500자 이상 1000자 이내"는 1000이고, 아래쪽만 적혀 있으면 모른다고 한다."""
     t = re.sub(r'(?<=\d),(?=\d{3})', '', unicodedata.normalize('NFKC', text or ''))
     found = [(int(m[2]), 'bytes' if m[3] != '자' else 'chars') for m in re.finditer(r'(최소\s*)?(\d{2,5})\s*(바이트|bytes?|자)(?!리)(\s*이상|\s*미만\s*(?:은|일|이면|인|시|작성 ?시))?', t, re.I)
              if not m[1] and not m[4] and not re.search(r'(?:영문|영어|최소 ?글자 ?수)[^\d]{0,6}$', t[:m.start()])]
+    found = found or [(int(next(g for g in m.groups() if g)), 'bytes' if re.search(r'바이트|byte', t, re.I) else 'chars') for m in COUNTER.finditer(t)]
     if not found:
         return None, 'bytes' if re.search(r'\d\s*(?:바이트|byte)', t, re.I) else 'chars'
     size, unit = next((x for x in found if x[1] == 'bytes'), None) or max(found)
@@ -181,15 +187,27 @@ def length(text, unit):
 
 
 # ---------- 사실 대조 ----------
-UNIT = (r'영업일|분기|퍼센트|%p|%|년차|년간|년|개월|주간|주|일|시간|분|명|인|건|회|번|차례|배|억원|만원|천원|원|개사|개국|개|곳|점|위|등|팀|'
-        r'종|권|편|장|대|평|kg|km|급|기|학기|학점|자리')
+UNIT = (r'영업일|바이트|[Bb]ytes?|BYTE|분기|퍼센트|%p|%|년차|년간|년|개월|주간|주|일|시간|분|명|인|건|회|번|차례|배|억원|만원|천원|원|개사|개국|개|곳|점|위|등|팀|'
+        r'종|권|편|장|대|평|kg|km|급|기|학기|학점|자리|가지|군데|달(?!러|성)|프로(?!젝|그|모|세|토|듀)|자(?!녀|회|격)')
 SCALE = {'천': 10 ** 3, '만': 10 ** 4, '억': 10 ** 8, '조': 10 ** 12}
 SAME = {'영업일': '일', '퍼센트': '%', '년간': '년', '년차': '년', '주간': '주', '인': '명', '번': '회', '차례': '회', '억원': '원',
-        '만원': '원', '천원': '원', '개사': '곳', '개': '곳'}
-NUM = re.compile(r'(?<![\d.,])(\d+(?:,\d{3})*(?:\.\d+)?)\s*(조|억|만|천)?\s*(' + UNIT + r')?')
+        '만원': '원', '천원': '원', '개사': '곳', '개': '곳', '가지': '곳', '군데': '곳', '달': '개월', '프로': '%'}
+COUNT = {'곳', '명', '건', '회', '종', '권', '편', '장', '대', '팀'}  # 물건이나 사람을 세는 말
+NUM = re.compile(r'(?<![\d.,])(\d+(?:,\d{3})*(?:\.\d+)?)\s*(조|억|만|천)?\s*(?:여\s*(?=' + UNIT + r'))?(' + UNIT + r')?')
+RANGE = re.compile(r'(?:\s*(?:->|=>|[~\-–→]|에서)\s*\d[\d,.]*)+\s*(' + UNIT + r')')  # "2~3년", "9 → 6일"
 WORD = {'한': 1, '두': 2, '세': 3, '네': 4, '다섯': 5, '여섯': 6, '일곱': 7, '여덟': 8, '아홉': 9, '열': 10, '백': 100, '천': 1000, '만': 10000,
         '수십': '수십', '수백': '수백', '수천': '수천', '수만': '수만', '수억': '수억'}
 WORDNUM = re.compile(r'(?<![가-힣\d])(?<!\d )(' + '|'.join(sorted(WORD, key=len, reverse=True)) + r')\s*(명|원|배|개월|곳|건|개|권|편|팀)(?![가-힣]*째)')
+
+
+def loose_unit(before, digits, after):
+    """단위를 모르는 숫자. '#': L4 같은 이름, '?': "3단계"처럼 모르는 말이 붙음, '': 숫자만 적음."""
+    m = RANGE.match(after)
+    if m:  # "2~3년"의 2는 2년이다
+        return SAME.get(m[1], m[1])
+    if re.search(r'[A-Za-z]$', before) and len(digits) <= 2:
+        return '#'
+    return '?' if re.match(r'[가-힣A-Za-z]', after) and not re.match(r'(?:이상|이하|미만|정도|이었|이고|였|씩|' + TAIL + r'(?![가-힣A-Za-z]))', after) else ''
 
 
 def numbers(text):
@@ -210,6 +228,7 @@ def numbers(text):
     for m in NUM.finditer(t):
         value, unit = Decimal(m[1].replace(',', '')), m[3] or ''
         value *= SCALE.get(m[2], 1)
+        unit = unit or loose_unit(t[:m.start()], m[1], t[m.end(2 if m[2] else 1):])
         value *= {'억원': 10 ** 8, '만원': 10 ** 4, '천원': 10 ** 3}.get(unit, 1)
         out[(value.normalize(), SAME.get(unit, unit))] = m[0].strip()
     for m in WORDNUM.finditer(t):
@@ -218,12 +237,24 @@ def numbers(text):
     return out
 
 
+ONE = re.compile(r'한\s*(?:명|곳|건|개|권|편|팀)')  # "한곳에", "한 건도", "한 팀이 되어"
+
+
 def missing_numbers(text, evidence):
     have = numbers(evidence)
-    values = {v for v, u in have if not u}
     return [shown for (value, unit), shown in numbers(text).items()
-            if (value, unit) not in have and value not in values
-            and not (not unit and any(value == v for v, _ in have))]
+            if (value, unit) not in have and not ONE.fullmatch(shown)
+            and not ((value, '') in have and (unit in COUNT or unit == '점' or unit == '년' and 1900 <= value < 2100))  # "30" → "30건"은 되고 "30%", "30배"는 안 된다
+            and not ((value, '?') in have and unit in COUNT)  # "42품목" → "42개"는 되고 "3단계" → "3년"은 안 된다
+            and not (unit in ('', '?', '#') and any(value == v for v, _ in have))]
+
+
+
+def unit_hint(shown, evidence):
+    """근거에 숫자만 있고 단위가 없을 때. 지우지 말고 단위를 묻게 한다."""
+    have = numbers(evidence)
+    bare = [v for v, _ in numbers(shown) if (v, '') in have]
+    return '(근거에는 단위 없이 {}만 있다. 이용자에게 단위를 묻고 카드에 적는다)'.format(format(bare[0], 'f')) if bare else ''
 
 
 TAIL = r'(?:으로부터|에게서|이라는|으로|에서|에게|부터|까지|의|을|를|와|과|이|가|은|는|에|로|도|만|께|라는|라고)?'
@@ -233,6 +264,8 @@ ORG = re.compile(r'(?:㈜|\(주\)|주식회사)\s*([가-힣A-Za-z0-9]+)|(?<![가
 CERT = re.compile(r'(?<![가-힣A-Za-z])((?:전산회계|전산세무|재경관리사|공인회계사|세무사|노무사|변호사|회계관리|정보처리기사|정보처리산업기사|'
                   r'컴퓨터활용능력|한국사능력검정|ADsP|ADP|SQLD|SQLP|FAT|TAT|KICPA|AICPA|CPA|CFA|TOEIC|토익|TOEFL|토플|OPIc|오픽|JLPT|HSK)'
                  r'(?:\s*\d급)?)', re.I)
+# "선배 변호사와"처럼 다른 사람을 부른 말
+OTHER_BEFORE, OTHER_AFTER = re.compile(r'(?:선배|담당|외부|고문|자문|사내|동료|상대)\s*$'), re.compile(r'\s?(?:님|분들?|들)(?:과|이|은|의|께|에게)|(?:에게|한테|께|와|과)(?![가-힣])')
 KNOWN = re.compile(r'(?<![가-힣A-Za-z])(삼성|현대차|현대|기아|LG|SK|롯데|한화|포스코|GS|CJ|KT|두산|신세계|이마트|네이버|카카오|쿠팡|배달의민족|배민|토스|당근|라인|'
                    r'넥슨|엔씨소프트|크래프톤|아모레퍼시픽|셀트리온|구글|애플|아마존|마이크로소프트|메타|테슬라|삼일|삼정|안진|한영|딜로이트|맥킨지|'
                    r'서울대|연세대|고려대|카이스트|KAIST|포스텍|성균관대|한양대|서강대|이화여대|중앙대|경희대|하버드|스탠퍼드|MIT)' + TAIL + r'(?![가-힣A-Za-z])')
@@ -315,6 +348,8 @@ def missing_names(text, evidence):
     for pattern in (ORG, CERT, KNOWN, WORKED, AWARD):
         for m in pattern.finditer(text):
             name = next(g for g in m.groups() if g)
+            if name in ('공인회계사', '세무사', '노무사', '변호사') and (OTHER_BEFORE.search(text[:m.start()]) or OTHER_AFTER.match(text, m.end())) and not re.match(r'[^.\n]{0,20}(?:자격|합격|취득|시험)', text[m.end():]):
+                continue
             if name not in VAGUE and flat(name) not in base and not (pattern is WORKED and PLACE.search(name)):
                 out.append(name)
     return list(dict.fromkeys(out))
@@ -325,6 +360,12 @@ def career_text(cond):
     if not cond:
         return ''
     return ' '.join('{}년 {}개월 {}년차'.format(m // 12, m % 12, m // 12 + 1) for m in (cond.get('total_months', 0), cond.get('role_months', 0)) if m)
+
+
+def no_number(card):
+    """결과에 수나 크기가 없는 카드. 날짜는 결과가 아니다."""
+    text = DATE.sub(' ', card.get('result') or '')
+    return not (re.search(r'\d', text) or numbers(text) or re.search(r'하루|이틀|사흘|나흘|반나절|절반|반으로', text))
 
 
 def card_text(card):
@@ -402,7 +443,7 @@ def check(data, job):
             warnings.append([no, 0, '글자수 제한을 모름'])
         for index, p in enumerate(paragraphs, 1):
             shares = {cards[c].get('share') for c in p['cards'] if c in cards} - {'', None}
-            body, evidence = p['text'], [job['company'], job['title'], question['prompt'], career_text(data.get('conditions'))]
+            body, evidence = p['text'], [job['company'], job['title'], COUNTER.sub(' ', question['prompt']), career_text(data.get('conditions'))]
             for ref in p['cards']:
                 if ref not in cards:
                     errors.append([no, index, '없는 경험 카드 ' + ref])
@@ -422,7 +463,7 @@ def check(data, job):
                 errors.append([no, index, '근거가 없는 문단'])
             source = '\n'.join(evidence)
             for value in missing_numbers(body, source):
-                errors.append([no, index, '근거에 없는 숫자 "{}"'.format(value)])
+                errors.append([no, index, '근거에 없는 숫자 "{}"{}'.format(value, unit_hint(value, source))])
             for name in missing_names(body, source):
                 (warnings if name in COMMON else errors).append([no, index, '근거에 없는 이름 "{}"'.format(name)])
             known = flat(source + job['posting'])
@@ -503,6 +544,8 @@ def worked_months(sections):
         found = [int(y) * 12 + int(m) - 1 for y, m in re.findall(r'((?:19|20)\d\d)\s*[.\-/년]\s*(1[0-2]|0?[1-9])(?!\d)', s['period'])]
         if re.search(r'현재|재직', s['period']):
             found.append(now.year * 12 + now.month - 1)
+        if len(found) == 1 and not re.search(r'[~\-–]\s*$|부터|이후', s['period']):  # "2026.11"은 그 한 달
+            found *= 2
         if len(found) != 2 or found[0] > found[1]:
             return None
         seen |= set(range(found[0], found[1] + 1))
@@ -530,7 +573,7 @@ def answer_gaps(data, job, item):
     text, have, out = item['answer'], numbers(source), []
     units = {shown: unit for (_, unit), shown in numbers(text).items()}
     for shown in missing_numbers(text, source):
-        same = [s for (_, u), s in have.items() if u and u == units[shown]][:4]
+        same = [s for (_, u), s in have.items() if u not in ('', '?', '#') and u == units[shown]][:4]
         out.append('"{}"라고 적은 숫자가 자소서와 경험 카드에 없어요.{}'.format(shown, ' 적힌 것: {}'.format(', '.join(same)) if same else ''))
     out += ['"{}"라는 이름이 자소서와 경험 카드에 없어요.'.format(x) for x in missing_names(text, source)]
     mine = [cards[c] for c in item['cards'] if c in cards]

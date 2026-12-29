@@ -80,6 +80,7 @@ function result(r) {
         el('h2', {textContent: i.title}),
         el('p', {className: 'meta', textContent: [i.level, i.type, i.place, i.size].filter(Boolean).join(' · ')}),
         ...(i.why ? [el('p', {className: 'why', textContent: i.why})] : []),
+        ...(i.paste ? [el('p', {className: 'ask', textContent: '이 공고는 내용을 자동으로 못 가져와요. 고르면 공고 글을 복사해 붙여넣어 주세요.'})] : []),
         ...(ask.length ? [el('p', {className: 'ask', textContent: '확인할 것: ' + ask.join(', ')})] : []))),
       link)];
   }));

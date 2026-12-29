@@ -4,14 +4,14 @@
 
 **한국어** | [English](README.en.md)
 
-"자소서 쓰고 싶어"라고 말하면 조건을 묻고, 맞는 공고를 찾고, 회사를 조사해서 **내 실제 경험만으로** 자소서를 쓰고 검사한다. Claude Desktop, Claude Code, Codex, Hermes, OpenClaw에 설치해서 쓰는 무료 MCP 도구다. 이력서와 결과는 내 컴퓨터에 저장하고, 따로 운영하는 서버는 없다.
+"자소서 쓰고 싶어"라고 말하면 조건을 묻고, 맞는 공고를 찾고, 회사를 조사해서 **내 실제 경험만으로** 자소서를 쓰고 검사한다. Claude Desktop, Claude Code, Codex, Antigravity, Hermes, OpenClaw에 설치해서 쓰는 무료 MCP 도구다. 이력서와 결과는 내 컴퓨터에 저장하고, 따로 운영하는 서버는 없다.
 
-> **AI에게 이 주소만 주면 비슷한 프로그램을 새로 만들어 버릴 수 있다.** 이렇게 말한다: "이 레포는 이미 완성된 MCP야. 새로 만들지 말고 README의 [설치](#claude-code-codex-hermes-openclaw) 명령으로 설치해 줘." 설치한 뒤 앱을 껐다 켜고 "자소서 쓰고 싶어"라고 하면 시작한다.
+> **AI에게 이 주소만 주면 비슷한 프로그램을 새로 만들어 버릴 수 있다.** 이렇게 말한다: "이 레포는 이미 완성된 MCP야. 새로 만들지 말고 README의 [설치](#claude-code-codex-antigravity-hermes-openclaw) 명령으로 설치해 줘." 설치한 뒤 앱을 껐다 켜고 "자소서 쓰고 싶어"라고 하면 시작한다.
 
 ## TL;DR
 
 - **What:** 공고 찾기, 회사 조사, 자소서 작성과 과장 검사, 면접 준비를 채팅으로 하는 무료 MCP 도구.
-- **For:** Claude Desktop, Claude Code, Codex, Hermes, OpenClaw를 쓰면서 하지 않은 일이 섞이지 않은 자소서를 쓰려는 구직자.
+- **For:** Claude Desktop, Claude Code, Codex, Antigravity, Hermes, OpenClaw를 쓰면서 하지 않은 일이 섞이지 않은 자소서를 쓰려는 구직자.
 - **Bottom line:** 내가 "맞다"고 확인한 경험만 재료로 쓰고, 카드에 없는 숫자와 과장을 코드로 검사한다. 지원서를 대신 제출하거나 합격 확률을 알려주지는 않는다.
 
 ## 한눈에 보는 동작
@@ -27,7 +27,7 @@
 
 AI에게 자소서를 맡기면 하지 않은 일이 섞이고, "소통의 중요성을 배웠습니다" 같은 뻔한 말로 채워진다. 그래서 순서를 바꿨다.
 
-1. **먼저 묻는다.** 혼자 했는지 같이 했는지, 무엇이 막혔고 왜 그렇게 했는지.
+1. **먼저 묻는다.** 혼자 했는지 같이 했는지, 무엇이 막혔고 왜 그렇게 했는지, 결과를 숫자로 말할 수 있는지.
 2. **확인한 것만 쓴다.** 내가 "맞다"고 한 경험 카드만 재료가 된다.
 3. **코드로 검사한다.** 카드에 없는 숫자, 회사, 자격증, "혼자·총괄·최초" 같은 과장을 잡는다.
 4. **두괄식으로 쓴다.** 첫 문장에 답과 결과가 나온다.
@@ -67,7 +67,7 @@ AI에게 자소서를 맡기면 하지 않은 일이 섞이고, "소통의 중�
 
 ![경험이 맞는지 확인하는 카드](docs/images/experience.png)
 
-**공고:** 마감일과 맞는 이유를 보고 3개까지 고른다. 원문도 바로 연다.
+**공고:** 마감일과 맞는 이유를 보고 3개까지 고른다. 원문도 바로 연다. 내용을 자동으로 못 가져오는 공고는 고르기 전에 알려준다.
 
 ![공고를 고르는 카드](docs/images/jobs.png)
 
@@ -96,18 +96,25 @@ Python은 따로 깔지 않아도 된다. 설치할 때 "개발자 정보를 확
 
 **윈도우 11에서 안 켜질 때:** "스마트 앱 컨트롤"이 켜져 있으면 실행이 막힌다. Windows 보안 → 앱 및 브라우저 컨트롤에서 상태를 볼 수 있다. 켜져 있는 컴퓨터는 아직 지원하지 않는다. PC 전체를 지키는 기능이니 이 프로그램 때문에 끄지는 말고 다른 컴퓨터를 쓴다.
 
-### Claude Code, Codex, Hermes, OpenClaw
+### Claude Code, Codex, Antigravity, Hermes, OpenClaw
 
 [uv](https://docs.astral.sh/uv/)를 먼저 설치한다.
 
 ```
 claude mcp add -s user jiwon-jjak -- uvx jiwon-jjak@latest
 codex mcp add jiwon-jjak -- uvx jiwon-jjak@latest
+agy mcp add jiwon-jjak uvx jiwon-jjak@latest
 hermes mcp add jiwon-jjak -- uvx jiwon-jjak@latest
 openclaw mcp add jiwon-jjak --command uvx --arg jiwon-jjak@latest
 ```
 
-쓰는 앱의 줄 하나만 넣는다. Hermes가 도구를 모두 켤지 물으면 Enter를 누른다. 이 네 앱의 터미널과 메신저, Codex 데스크톱 앱에서는 카드 대신 글로 묻고 답한다. 같은 컴퓨터에서는 저장 폴더가 같아서 앱을 바꿔도 이어 쓸 수 있다.
+쓰는 앱의 줄 하나만 넣는다. Hermes가 도구를 모두 켤지 물으면 Enter를 누른다. 터미널과 메신저, Codex 데스크톱 앱에서는 카드 대신 글로 묻고 답한다. 같은 컴퓨터에서는 저장 폴더가 같아서 앱을 바꿔도 이어 쓸 수 있다.
+
+**Antigravity 앱**에는 카드가 뜬다. `agy` 명령이 없으면 **Plugins → Installed → MCP Servers**에서 **Copy Config File Path**를 눌러 설정 파일(`~/.gemini/config/mcp_config.json`)을 열고 아래를 넣는다. 이미 있는 내용은 지우지 말고 합친다. 앱을 껐다 켠다.
+
+```json
+{"mcpServers": {"jiwon-jjak": {"command": "uvx", "args": ["jiwon-jjak@latest"]}}}
+```
 
 이 방식도 켤 때마다 새 버전을 확인한다. 인터넷이 없을 때 쓰려면 `uvx jiwon-jjak@latest`를 `uvx --offline jiwon-jjak`로 바꾼다.
 
@@ -133,13 +140,13 @@ mkdir -p ~/.claude/skills/jiwon-jjak ~/.agents/skills/jiwon-jjak
 curl -fsSL https://raw.githubusercontent.com/kims6305-bjk/jiwon-jjak/main/src/jiwonjjak/skill/SKILL.md | tee ~/.claude/skills/jiwon-jjak/SKILL.md > ~/.agents/skills/jiwon-jjak/SKILL.md
 ```
 
-OpenClaw는 `~/.agents/skills`를 함께 읽는다. Hermes는 같은 파일을 `~/.hermes/skills/jiwon-jjak/SKILL.md`에도 둔다.
+Antigravity와 OpenClaw는 `~/.agents/skills`를 함께 읽는다. Hermes는 같은 파일을 `~/.hermes/skills/jiwon-jjak/SKILL.md`에도 둔다.
 
 ## 쓰는 순서
 
 1. **조건 고르기:** 신입/경력, 직무, 연차, 지역, 고용형태, 회사 규모, 상장 여부.
 2. **기존 파일 넣기(선택):** `지원서짝꿍/내 파일` 폴더에 이력서나 경력기술서를 넣고 "넣었어"라고 한다. 워드, 엑셀, PDF, 한글(HWP·HWPX)을 읽는다.
-3. **경험 카드 확인:** 혼자 했는지 같이 했는지, 막혔던 일과 그때 한 판단을 답한다. 이 답이 구체적일수록 글이 좋아진다. 맞다고 한 것만 자소서에 쓴다.
+3. **경험 카드 확인:** 혼자 했는지 같이 했는지, 막혔던 일과 그때 한 판단, 결과의 숫자를 답한다. 이 답이 구체적일수록 글이 좋아진다. 맞다고 한 것만 자소서에 쓴다.
 4. **공고 고르기:** 찾은 목록에서 고르거나, 이미 본 공고의 링크나 내용을 준다.
    고른 공고의 요건은 내 경험과 맞춰 본다. 카드에 없는 요건만 하나씩 물으니 떠오르는 일을 말하면 된다.
    신입이면 네이버 카페 앱의 스펙업에서 **MY구독 → 구독 설정**에 "신입", "인턴", 희망 직무를 키워드로 넣어 두면 새 글 알림이 온다. 마음에 드는 글의 회사명과 제목을 말하면 원래 공고를 찾는다.
@@ -186,14 +193,14 @@ SARAMIN_ACCESS_KEY=
 
 ## 알아둘 점
 
-- 파일을 정리하고 자소서를 쓸 때 필요한 내용은 **지금 쓰는 AI 회사로 전송된다.** 주민번호, 전화번호, 이메일, 계좌번호는 가리지만 놓칠 수 있다. 집 주소는 파일에서 읽을 때만 가린다. 채팅이나 카드에 직접 쓴 주소는 가리지 않으니 적지 않는다. 회사의 비공개 수치와 거래처 이름은 빼고 넣는다.
+- 파일을 정리하고 자소서를 쓸 때 필요한 내용은 **지금 쓰는 AI 회사로 전송된다.** 주민번호, 생년월일, 전화번호, 이메일, 계좌번호는 가리지만 놓칠 수 있다. 집 주소와 "03년생" 같은 표기는 파일에서 읽을 때만 가린다. 채팅이나 카드에 직접 쓴 주소는 가리지 않으니 적지 않는다. 회사의 비공개 수치와 거래처 이름은 빼고 넣는다.
 - AI가 이유를 그럴듯하게 이어 붙일 수 있다. **내가 하지 않은 말이 없는지 직접 읽어야 한다.**
 - 점수는 고칠 곳을 찾는 용도이며 합격 확률이 아니다.
 - 회사와 채용 사이트, Anthropic, OpenAI와 제휴하지 않은 개인 프로젝트다.
 
 ## 지우기
 
-"내 정보 전부 지워줘"라고 하면 조건, 경험, 공고, 완성본을 지운다. `내 파일` 폴더의 원본과 `키.env`는 직접 지운다. 프로그램은 Claude의 확장 프로그램 설정에서 제거한다.
+"내 정보 전부 지워줘"라고 하면 조건, 경험, 공고, 완성본을 지운다. 공고 하나만 지우려면 "이 공고 지워줘"라고 한다. `내 파일` 폴더의 원본과 `키.env`는 직접 지운다. 프로그램은 Claude의 확장 프로그램 설정에서 제거한다.
 
 ## 개발
 

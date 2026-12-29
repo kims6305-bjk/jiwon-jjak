@@ -112,6 +112,8 @@ def _pdf(path):
         pages = [page.extract_text() or '' for page in reader.pages]
     except PyPdfError:
         raise ReadError('PDF를 열 수 없음')
+    if len(''.join(pages).strip()) >= 20 * max(len(pages), 1) and garbled(''.join(pages)):
+        raise ReadError('글자가 깨진 PDF. 화면에는 보여도 글자 정보가 없어요. 워드나 한글 원본을 넣거나, 원본에서 PDF로 다시 저장해 주세요')
     if len(''.join(pages).strip()) < 20 * max(len(pages), 1):
         raise ReadError('글자가 거의 없는 PDF(스캔본으로 보임). 글자를 선택할 수 있는 파일이 필요해요')
     return '\n'.join(pages)
@@ -125,6 +127,13 @@ def _hwp(path):
         raise ReadError('암호가 걸렸거나 배포용으로 잠긴 한글 파일. 일반 문서로 다시 저장해 주세요')
     except Exception as exc:  # 손상 파일은 형식 오류가 여러 갈래로 난다
         raise ReadError('한글 파일을 열 수 없음({}). HWPX나 PDF로 저장해 주세요'.format(type(exc).__name__))
+
+
+def garbled(text):
+    """글꼴 정보가 깨져 숫자와 기호만 남았거나 엉뚱한 글자로 바뀐 PDF."""
+    body = re.sub(r'\s', '', text)
+    odd = len(re.findall(r'[\ufffd\ue000-\uf8ff\u0080-\u00b6\u00b8-\u024f]', body)) + 6 * len(re.findall(r'\(cid:\d+\)', body))
+    return len(re.findall(r'[가-힣A-Za-z]', body)) < .15 * len(body) or odd > .2 * len(body)
 
 
 def read(path):
@@ -161,6 +170,9 @@ PRIVATE = [
     ('계좌번호', re.compile(r'(?:(?<=계좌)|(?<=계좌번호)|(?<=은행)|(?<=뱅크))[\s:：|()가-힣]{0,12}\d[\d\- ]{8,18}\d')),
     ('계좌번호', re.compile(r'(?<![\d\-])(?!(?:19|20)\d\d-\d{1,2}-\d{1,2}(?!\d))\d{3,6}-\d{2,6}-\d{4,8}(?:-\d{1,3})?(?![\d\-])')),
     ('생년월일', re.compile(r'(?:(?<=생년월일)|(?<=출생))[\s:：|]{0,5}(?:19|20)?\d\d\s?[.\-/년]\s?\d{1,2}\s?[.\-/월]\s?\d{1,2}(?:\s?일)?')),
+    ('계좌번호', re.compile(r'(?<![가-힣A-Za-z])(?:국민|신한|우리|하나|농협|기업|카카오|토스|케이|새마을|신협|수협|우체국|부산|대구|광주|전북|경남|제주|제일|씨티|KB|NH|IBK)[\s:：]{1,3}\d{10,14}(?![\d,]|\s*(?:원|건|명|개))')),
+    ('생년월일', re.compile(r'(?<![\d.\-/])(?:19|20)?\d\d\s?[.\-/년]\s?\d{1,2}\s?[.\-/월]\s?\d{1,2}\s?[일.]?\s?(?=생(?![가-힣])|[(/,|]?\s?(?:남|여)(?:자|성)?(?![가-힣])|\(?만\s?\d\d\s?세)')),
+    ('출생연도', re.compile(r'(?<!\d)(?:19|20)?\d\d년\s?생(?=\s*(?:$|[\n,/|()·]))')),
     ('주소', re.compile(r'(?<![가-힣])(?:서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충청?[남북]|충[남북]|전라?[남북]|전[남북]|경상?[남북]|경[남북]|제주)'
                       r'[가-힣]*\s+(?:[가-힣]+[시군구]\s+){0,2}[가-힣0-9]+(?:읍|면|동|로|길|가)\s*\d[\d\-]*'
                       # "서울 본사로 2021년에", "공장으로 3개월"은 주소가 아니다. 지우면 이용자가 쓴 글이 사라진다
@@ -169,10 +181,10 @@ PRIVATE = [
 
 
 def mask(text, typed=False):
-    """typed: 이용자가 직접 쓴 글. 주소 비슷한 말을 잘못 지우면 되돌릴 수 없어 주소는 가리지 않는다."""
+    """typed: 이용자가 직접 쓴 글. 잘못 지우면 되돌릴 수 없어 주소와 "90년생" 같은 말은 가리지 않는다."""
     counts = {}
     for label, pattern in PRIVATE:
-        if typed and label == '주소':
+        if typed and label in ('주소', '출생연도'):
             continue
         text, n = pattern.subn('[{}]'.format(label), text)
         if n:

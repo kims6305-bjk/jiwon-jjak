@@ -194,7 +194,7 @@ def size_of(r):
 NOISE = re.compile(r'20\d\d년?|\'?\d{2}년|\d{1,2}월|상반기|하반기|상시|수시|신입|경력|인턴|정규직|계약직|사원|직원|채용|모집|공고|영입|공개|공채|담당자|담당|전문가|및|각|부문별?|분야별?|긴급|추가|연장')
 # "인사"를 "인사이트"에서 찾는 것 같은 오류를 막는다
 FALSE = {'인사': r'인사이트|인사말', '회계': r'회계사회', '영업': r'영업점|영업시간|영업일', '기획': r'기획전', '총무': r'', '개발': r'개발원',
-         '자금': r'[투전]자금융|자금세탁', '세무': r'세무사회', '구매': r'구매대행'}
+         '자금': r'[투전]자금융|자금세탁', '세무': r'세무사회', '구매': r'구매대행', '기계': r'무기\s*계약'}
 
 
 ABROAD = re.compile(r'일본|미국|중국|베트남|싱가포르|인도|태국|독일|헝가리|폴란드|멕시코|사우디|해외')
@@ -214,6 +214,15 @@ def bare_title(r):
     t = re.sub(r'\[[^\]]*\]|\([^)]*\)|【[^】]*】', lambda m: m[0] if not company_like(m[0], r) else ' ', r['title'])
     t = re.sub(re.escape(r['company']), ' ', t, flags=re.I)
     return re.sub(r'[^가-힣A-Za-z0-9]+', ' ', NOISE.sub(' ', t)).strip()
+
+
+def title_company(title):
+    """제목 맨 앞 [회사명]. "[경영지원]" 같은 부서와 섞이지 않게 아는 회사일 때만 쓴다."""
+    m = re.match(r'\s*[\[【(]\s*([^\]】)]{2,30}?)\s*[\]】)]', title or '')
+    if not m or not NOISE.sub('', m[1]).strip():
+        return ''
+    k = company_key(m[1])
+    return m[1] if group_of(m[1]) or any(k == company_key(r['company']) for r in load()['rows'].values()) or k in listed_companies() else ''
 
 
 def company_like(text, r):
@@ -378,22 +387,25 @@ def years_in(text):
 
 def enrich(data, rows, limit=24):
     """목록에 연차나 지역이 없는 공고의 본문을 읽어 채운다. 한 번 읽은 것은 다시 읽지 않는다."""
-    todo = [r for r in rows if 'body_exp' not in r][:limit]
+    todo = [r for r in rows if 'paste' not in r][:limit]
     if not todo:
         return
     web = Web()
 
     def read(r):
         try:
-            return sources.posting_of(web, r)[0], web.list_only(r['url'])
+            text, pictures = sources.posting_of(web, r)
+            closed = web.list_only(r['url'])
+            return text, closed, closed or len(text) < 200 and not pictures
         except Exception:  # 본문을 못 읽어도 목록에는 "확인 필요"로 남는다
-            return '', True
+            return '', True, True
     pool = ThreadPoolExecutor(8)
     futures = {pool.submit(read, r): r for r in todo}
     done, _ = wait(futures, timeout=20)
     pool.shutdown(wait=False, cancel_futures=True)
     for f in done:
-        r, (text, list_only) = data['rows'][futures[f]['id']], f.result()
+        r, (text, list_only, r_paste) = data['rows'][futures[f]['id']], f.result()
+        r['paste'] = r_paste  # 골라도 본문을 못 가져오는 공고. 카드에서 미리 알린다
         r['body'] = r['body'] or ('' if list_only else text[:12000])  # 목록만 쓰는 곳은 연차와 지역만 남긴다
         r['body_exp'] = years_in(text)
         place = re.search(r'(?:근무\s?지역?|근무\s?장소|근무\s?위치)[^가-힣]{0,6}([^\n]{2,60}(?:\n[^\n]{2,40})?)', text)
@@ -432,10 +444,12 @@ def brief(r):
     """목록과 공고 카드에 보일 값."""
     page, tag, _ = r['url'].partition('#')  # 꼬리표가 붙은 것은 공고마다 주소가 없는 사이트다
     dated = r['end'][:2] == '20'
+    days = (date.fromisoformat(r['end'][:10]) - date.today()).days if dated else None
+    far = dated and days > 300  # 몇 년 뒤 날짜는 연도까지 적고 남은 날은 세지 않는다
     return {'id': r['id'], 'company': re.sub(r'\(주\)|㈜|주식회사', '', r['company']).strip(), 'title': r['title'][:70], 'level': experience(r)[:22] or '경력 모름',
             'place': ', '.join(region(r['loc']) or region(r.get('body_loc'))) or r['loc'][:15] or '지역 모름',
-            'type': contract_type(r), 'end': r['end'][5:].replace('-', '/') + ' 마감' if dated else r['end'] or '마감 모름',
-            'days': (date.fromisoformat(r['end'][:10]) - date.today()).days if dated else None, 'size': size_of(r) or '규모 모름', 'url': page, 'list': bool(tag)}
+            'type': contract_type(r), 'end': r['end'][0 if far else 5:10].replace('-', '/') + ' 마감' if dated else r['end'] or '마감 모름',
+            'days': None if far else days, 'paste': bool(r.get('paste')), 'size': size_of(r) or '규모 모름', 'url': page, 'list': bool(tag)}
 
 
 def line(r, reasons=()):

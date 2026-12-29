@@ -23,7 +23,7 @@ The interface and the output are in Korean.
 
 Left alone, an AI adds things you never did and pads the rest with stock phrases. So the order is reversed here.
 
-1. **Ask first.** Did you do it alone or with others? What got stuck, and why did you handle it that way?
+1. **Ask first.** Did you do it alone or with others? What got stuck, and why did you handle it that way? Can you put the result in numbers?
 2. **Use confirmed facts only.** Only experience cards you approved become material.
 3. **Check with code.** It flags numbers, companies, certificates and claims such as "alone", "led" or "first" that your cards do not support.
 4. **Answer first.** The opening sentence carries the answer and the result.
@@ -73,18 +73,25 @@ You don't need to install Python. Claude warns that the developer is unverified,
 
 **Windows 11:** Smart App Control blocks it. PCs with that feature on are not supported yet; please don't turn it off just for this.
 
-### Claude Code, Codex, Hermes, OpenClaw
+### Claude Code, Codex, Antigravity, Hermes, OpenClaw
 
 Install [uv](https://docs.astral.sh/uv/) first.
 
 ```
 claude mcp add -s user jiwon-jjak -- uvx jiwon-jjak@latest
 codex mcp add jiwon-jjak -- uvx jiwon-jjak@latest
+agy mcp add jiwon-jjak uvx jiwon-jjak@latest
 hermes mcp add jiwon-jjak -- uvx jiwon-jjak@latest
 openclaw mcp add jiwon-jjak --command uvx --arg jiwon-jjak@latest
 ```
 
 Use the one line for your app. Press Enter when Hermes asks whether to enable all tools. In a terminal, a messenger or the Codex desktop app it asks in text instead of showing cards. Apps on the same computer share the same saved data.
+
+The **Antigravity app** shows the cards. Without the `agy` command, open **Plugins → Installed → MCP Servers**, click **Copy Config File Path**, and merge this into that file (`~/.gemini/config/mcp_config.json`). Then restart the app.
+
+```json
+{"mcpServers": {"jiwon-jjak": {"command": "uvx", "args": ["jiwon-jjak@latest"]}}}
+```
 
 This also checks for a new version at every start. To run offline, use `uvx --offline jiwon-jjak` instead.
 
@@ -110,13 +117,13 @@ mkdir -p ~/.claude/skills/jiwon-jjak ~/.agents/skills/jiwon-jjak
 curl -fsSL https://raw.githubusercontent.com/kims6305-bjk/jiwon-jjak/main/src/jiwonjjak/skill/SKILL.md | tee ~/.claude/skills/jiwon-jjak/SKILL.md > ~/.agents/skills/jiwon-jjak/SKILL.md
 ```
 
-OpenClaw reads `~/.agents/skills` too. For Hermes, also put the file at `~/.hermes/skills/jiwon-jjak/SKILL.md`.
+Antigravity and OpenClaw read `~/.agents/skills` too. For Hermes, also put the file at `~/.hermes/skills/jiwon-jjak/SKILL.md`.
 
 ## Steps
 
 1. **Criteria:** entry-level or experienced, role, years, region, contract type, company size, listed or not.
 2. **Files (optional):** put a résumé in the `지원서짝꿍/내 파일` folder. Word, Excel, PDF and Hangul (HWP, HWPX) work.
-3. **Experience cards:** say what was yours, what got stuck and what you decided. Specific answers make better letters. Then review each card and mark it right, fix it, or leave it out. Only cards you confirm are used.
+3. **Experience cards:** say what was yours, what got stuck, what you decided, and the result in numbers if you have them. Specific answers make better letters. Then review each card and mark it right, fix it, or leave it out. Only cards you confirm are used.
 4. **Pick an opening** from the list, or give the link or text of one you found.
    It compares the requirements with your experience and asks about the gaps one at a time.
 5. **Paste the questions.** Copy them from the application site exactly as shown, including the length limits. Each question gets its own box with a live character count, an edit field and a copy button. After research, drafting, checking and scoring, a Word file is saved in `지원서짝꿍/완성본`. You submit it yourself.
@@ -160,14 +167,14 @@ Terms change. Site operators who want to be removed can open an [issue](https://
 
 ## Limits
 
-- What is needed to organize files and write goes **to the AI provider you use.** ID numbers, phone numbers, emails and account numbers are masked, but some may be missed. Home addresses are masked only when read from a file, so don't type yours into the chat or a card. Leave out confidential company figures and client names.
+- What is needed to organize files and write goes **to the AI provider you use.** ID numbers, birth dates, phone numbers, emails and account numbers are masked, but some may be missed. Home addresses and birth years are masked only when read from a file, so don't type yours into the chat or a card. Leave out confidential company figures and client names.
 - The AI can add a plausible reason you never gave. **Read the result yourself.**
 - Scores show what to fix. They are not your chance of passing.
 - This is a personal project, not affiliated with any employer, career site, Anthropic or OpenAI.
 
 ## Remove
 
-Say "내 정보 전부 지워줘" to delete criteria, experience, openings and finished letters. Delete the originals in `내 파일` and `키.env` yourself, then remove the extension in Claude's settings.
+Say "내 정보 전부 지워줘" to delete criteria, experience, openings and finished letters. To remove one opening, say "이 공고 지워줘". Delete the originals in `내 파일` and `키.env` yourself, then remove the extension in Claude's settings.
 
 ## Development
 

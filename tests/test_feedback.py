@@ -514,3 +514,123 @@ def test_paragraphs_and_added_questions(tmp_path):
             text = await call(c, 'add_job', company='마루', title='회계', questions=[{'prompt': '수행 업무 (회사별 500자)'}])
             assert '문항 1: 500자' in text and '문항 2' not in text
     asyncio.run(run())
+
+
+# ---------- 2026-12-29 두 번째 이용자의 QA 보고서 ----------
+@pytest.mark.parametrize('prompt', ['성과 (1000자 이내)', '성과 0 / 1000', '성과 (최대 1,000)', '성과 1000byte'])
+def test_length_limit_is_not_evidence(prompt):
+    card = {'title': '응대', 'share': '혼자', 'actions': '손님 응대', 'result': '문의 30 → 20', 'confirmed': True}
+
+    def errors(text):
+        job = {'company': '라온', 'title': '', 'posting': '', 'facts': {}, 'questions': [{'prompt': prompt, 'limit': None, 'unit': 'chars'}], 'drafts': {'1': [{'text': text, 'cards': ['E1'], 'facts': []}]}}
+        return core.check({'conditions': None, 'cards': {'E1': card}, 'jobs': {'J1': job}}, job)[0]
+    for fake in ('고객 1,000명을 모았습니다.', '매출이 1,000배 늘었습니다.', '오류 0%를 이뤘습니다.'):
+        assert errors(fake), fake
+    assert errors('문의를 30건에서 20건으로 줄였습니다.') == []   # 카드에 단위 없이 적은 진짜 숫자
+
+
+@pytest.mark.parametrize('text,evidence,ok', [
+    ('3년 연속 뽑혔습니다', '경우의 수 2~3가지', False), ('4개 부서를 맡았습니다', '구조해석 L4', False), ('3년 걸렸습니다', '3단계 심사', False), ('2년 했습니다', 'B2B 영업', False),
+    ('42개 품목', '42품목', True), ('3단계로 나눴습니다', '3단계', True), ('3 단계', '3단계', True), ('3년 했습니다', '2~3년', True), ('2년 했습니다', '2~3년', True), ('3곳', '3군데', True), ('5%', '5프로', True),
+    ('10명', '10여 명', True), ('30건에서', '30에서 20으로', True), ('3개월', '3달', True), ('토익 900점', 'TOEIC900', True), ('9일에서 6일로', '9→6일', True), ('45%', '45정도', False), ('30%', '30 → 20', False), ('30배', '30', False), ('30만원', '30', False), ('30건', '30 → 20', True), ('30%에서 20%로', '30 → 20%', True), ('2024년', '2024 매출', True),
+    ('자료를 한곳에 모았습니다', '', True), ('한 건도 놓치지 않았습니다', '', True), ('한 팀이 되어', '', True), ('두 배로 늘렸습니다', '', False), ('두 명을 가르쳤습니다', '', False)])
+def test_unknown_units(text, evidence, ok):
+    assert (core.missing_numbers(text, evidence) == []) is ok
+
+
+@pytest.mark.parametrize('text,ok', [('선배 변호사와 함께 검토했습니다', True), ('담당 세무사에게 물었습니다', True), ('변호사님께 여쭸습니다', True), ('변호사로 일했습니다', False), ('세무사 자격을 땄습니다', False), ('세무사와 공인회계사 시험에 합격했습니다', False), ('변호사가 되었습니다', False)])
+def test_other_peoples_licence(text, ok):
+    assert (core.missing_names(text, '') == []) is ok
+
+
+@pytest.mark.parametrize('text,want', [('0 / 1000', (1000, 'chars')), ('0/1,500', (1500, 'chars')), ('답변\n35 / 800\n', (800, 'chars')), ('(최대 800)', (800, 'chars')), ('500 이내, 공백 제외', (500, 'nospace')), ('0 / 2000 (Byte)', (2000, 'bytes')),
+                                       ('2024/2025 시즌 성과', (None, 'chars')), ('최대 300명을 이끈 경험', (None, 'chars')), ('마감 12/31', (None, 'chars')), ('2026/12/310', (None, 'chars'))])
+def test_limit_without_unit(text, want):
+    assert core.parse_limit(text) == want
+
+
+def test_machine_is_not_a_contract():
+    assert not jobs.role_hit('기계', '매장 운영(무기계약직)') and not jobs.role_hit('기계', '무기 계약직')
+    assert jobs.role_hit('기계', '기계설계 (무기계약직)') and jobs.role_hit('기계', '농기계 정비')
+
+
+def test_numbers_are_asked_and_one_job_is_deleted(tmp_path):
+    async def run():
+        async with Client(server(tmp_path)) as c:
+            await ready(c, '결산 담당')
+            base = {'kind': '경력', 'role': '회계'}
+            assert '4년 7개월' in await call(c, 'set_conditions', conditions=base, periods=[{'start': '2021.11.15', 'end': '2026.05.31', 'same_role': True}])
+            assert '총 경력' in await call(c, 'set_conditions', conditions=base, periods=[{'start': '2021.11', 'end': '재직 중', 'same_role': True}])
+            await call(c, 'set_conditions', ok=False, conditions=base, periods=[{'start': '2021.11', 'end': '퇴사예정 현재 구직중'}])
+            text = await call(c, 'profile', action='save', cards=[{'title': '응대 개선', 'actions': '안내문을 만들었다', 'result': '2024년에 문의가 줄었다'}, {'title': '마감 단축', 'actions': '표를 만들었다', 'result': '하루 줄었다'}])
+            assert '숫자가 없는 경험: 응대 개선.' in text
+            assert '얼마나 달라졌나요' in await call(c, 'profile', action='jot', cards=[{'title': '응대', 'result': '문의가 줄었다'}])
+            assert '얼마나 달라졌나요' not in await call(c, 'profile', action='jot', cards=[{'title': '결산', 'result': '하루 줄었다'}])
+            await call(c, 'add_job', company='나래물산', title='회계', posting='결산', questions=[{'prompt': '동기 (500자)'}])
+            assert '나래물산' in await call(c, 'delete', job_ids=['J2'])
+            await call(c, 'delete', ok=False, job_ids=['J2'])
+            await call(c, 'check_draft', job_id='J1', paragraphs=[{'question': 1, 'n': 1, 'text': '결산을 9일에서 6일로 줄였습니다.', 'cards': ['E1']}])
+            saved = lambda: json.loads((tmp_path / 'data.json').read_text(encoding='utf-8'))
+            assert '아직 지우지 않았다' in await call(c, 'delete', job_ids=['J1'], card_ids=['E2']) and 'J1' in saved()['jobs'] and 'E2' in saved()['cards']
+            await call(c, 'delete', job_ids=['J1'], user_reply='네')
+            assert not saved()['jobs'] and 'E1' in saved()['cards']
+    asyncio.run(run())
+
+
+def test_bare_number_asks_for_the_unit():
+    card = {'title': '응대', 'share': '혼자', 'actions': '안내문', 'result': '불만 30 → 20', 'confirmed': True}
+    job = {'company': '라온', 'title': '', 'posting': '', 'facts': {}, 'questions': [{'prompt': '성과', 'limit': None, 'unit': 'chars'}], 'drafts': {'1': [{'text': '불만을 30%에서 줄였고 40배 빨라졌습니다.', 'cards': ['E1'], 'facts': []}]}}
+    bad = [e[2] for e in core.check({'conditions': None, 'cards': {'E1': card}, 'jobs': {'J1': job}}, job)[0]]
+    assert any('30%' in x and '단위를 묻고' in x for x in bad) and any('40배' in x and '단위' not in x for x in bad)
+
+
+def test_one_month_career_still_counts():
+    at = lambda *p: core.worked_months([{'period': x} for x in p])
+    assert at('2026.11') == 1 and at('2021.11~2026.05', '2026.11') == 56
+    assert at('2023.03~') is None and at('2023.03부터') is None
+
+
+@pytest.mark.parametrize('text,broken', [('2021 11 - 2026 5 / , / 1. L4 2025.10.23 / 010 - 2 3', True), ('\ufffd\ufffd\ufffd 결산 \ufffd\ufffd', True), ('ÀÌ·Â¼­ È¸°è ´ã´ç °á»ê 2024', True),
+                                         ('결산 9일 → 6일 (2024.01~2024.12) 1,200건', False), ('Accounting 2021.04 - 2024.05, closed books in 5 days', False), ('Résumé of a café manager', False)])
+def test_garbled_pdf(text, broken):
+    assert files.garbled(text) is broken
+
+
+@pytest.mark.parametrize('text,secret', [('홍길동 1998.05.12 남', '1998'), ('김가상 (1998-05-12, 여)', '05-12'), ('이가상 98.05.12생', '98.05'), ('1998년 5월 12일 (만 28세)', '5월'), ('박가상 | 03년생', '03년생'), ('국민 12345678901234', '8901234')])
+def test_more_private_values(text, secret):
+    assert secret not in files.mask(text)[0]
+
+
+@pytest.mark.parametrize('text', ['2021.11.15 입사, 2024.05.31 퇴사', '2024.03.02 남부지점 발령', '2024.05.12 여름 행사', '90년생 고객을 위한 행사', '국민 1200명에게', '우리 1234567890원', '2024년 생산량', '2024.05.12 생산 시작'])
+def test_work_dates_are_kept(text):
+    assert files.mask(text) == (text, {})
+
+
+def test_typed_birth_year_is_kept():
+    assert files.mask('손님은 90년생, 80년생', typed=True) == ('손님은 90년생, 80년생', {})
+
+
+def test_company_from_title(monkeypatch, tmp_path):
+    monkeypatch.setenv('JIWONJJAK_HOME', str(tmp_path))
+    monkeypatch.setattr(jobs, 'listed_companies', lambda web=None: {jobs.company_key('가온엘리베이터'): {}})
+    assert jobs.title_company('[가온엘리베이터] 2026년 4분기 상시 채용') == '가온엘리베이터' and jobs.title_company('[현대모비스] 회계') == '현대모비스'
+    assert not any(jobs.title_company(x) for x in ('[경영지원] 회계', '[신입] 마케팅', '(서울) 영업', '회계 [현대모비스]', ''))
+
+
+def test_card_warns_before_picking(monkeypatch):
+    from jiwonjjak import sources
+    row = lambda i, end='': {**sources.row('가온', '회계', 'https://a.example/' + i, end=end), 'id': i, 'group': '', 'seen': '2026-01-01'}
+    data = {'sources': {}, 'rows': {i: row(i) for i in 'ABCD'}}
+
+    def posting(web, r):
+        if r['id'] == 'D':
+            raise sources.SourceError('막힘')
+        return {'A': ('본문 ' * 100, []), 'B': ('', ['https://a.example/x.png']), 'C': ('짧음', [])}[r['id']]
+    monkeypatch.setattr(sources, 'posting_of', posting)
+    monkeypatch.setattr(sources.Web, 'list_only', lambda self, url: False)
+    monkeypatch.setattr(core, 'write_json', lambda *a: None)
+    jobs.enrich(data, list(data['rows'].values()))
+    assert [jobs.brief(r)['paste'] for r in data['rows'].values()] == [False, False, True, True]
+    from datetime import date, timedelta
+    far, near = [jobs.brief(row('E', (date.today() + timedelta(days=n)).isoformat())) for n in (1464, 20)]
+    assert far['days'] is None and far['end'][:2] == '20' and near['days'] == 20 and near['end'][2] == '/'
