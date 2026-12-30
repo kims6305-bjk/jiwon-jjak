@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import urllib.request
 from importlib import metadata
 from pathlib import Path
 from typing import Annotated, Literal
@@ -171,6 +172,30 @@ def unread(data):
     return '아직 끝까지 안 읽은 파일이 있다(이용자가 그만 읽자고 하면 넘어간다). 이어 읽고, 다닌 회사마다 경험 카드를 한 장 이상 만든다: ' + ', '.join(left[:3]) if left else ''
 
 
+def newer(latest, now):
+    """둘 다 1.2.3 모양이고 latest가 더 높을 때만 참. 모르면 알리지 않는다."""
+    if not all(re.fullmatch(r'\d+(\.\d+)*', v) for v in (latest, now)):
+        return False
+    return [int(n) for n in latest.split('.')] > [int(n) for n in now.split('.')]
+
+
+def latest_version():
+    """PyPI에 올라온 새 버전. 인터넷이 없거나 늦으면 빈 글자."""
+    try:
+        with urllib.request.urlopen('https://pypi.org/pypi/jiwon-jjak/json', timeout=3) as res:
+            return str(json.load(res)['info']['version'])
+    except (OSError, ValueError, KeyError, TypeError):
+        return ''
+
+
+def version_lines():
+    now, latest = metadata.version('jiwon-jjak'), latest_version()
+    lines = ['[버전] 지금 실행 중인 버전은 {}. 이번 대화의 첫 답 맨 끝에 "지원서짝꿍 {}"라고 한 줄로 적는다. 앱 설정 화면의 버전은 처음 받은 설치 파일의 것이라 다를 수 있다'.format(now, now)]
+    if newer(latest, now):
+        lines += ['[업데이트] 이용자에게 이번 대화에서 한 번 그대로 알리고 하던 일은 계속한다: "새 버전({})이 나왔어요. 앱을 창만 닫지 말고 완전히 종료했다가 다시 켜면 저절로 업데이트돼요. 저장한 내용은 그대로 남아요."'.format(latest)]
+    return lines
+
+
 @tool('시작·이어하기', read=True, where=False)
 def start(step: Literal['', 'experience', 'jobs', 'match', 'company', 'write', 'review', 'career', 'interview'] = '') -> str:
     """자소서·경력기술서 작성, 면접 준비, 이직·취업 준비, 채용공고 비교를 시작하거나 이어서 할 때, 이용자가 공고 링크나 자소서 문항을 줬을 때 가장 먼저 부른다. 저장된 상태와 다음 할 일, 그 단계 안내를 준다. step을 주면 그 단계 안내만 다시 준다."""
@@ -187,6 +212,7 @@ def start(step: Literal['', 'experience', 'jobs', 'match', 'company', 'write', '
               '이용자가 오늘 한 일이나 성과를 적어 두려는 것이면 조건을 묻지 말고 profile(action="jot")만 부른다']
     if not data['conditions']:  # 처음 쓰는 사람에게 한 번만
         lines += ['[처음 안내] 이용자에게 한 문장으로 알린다: 허용 창이 뜨면 지원서짝꿍 도구는 "항상 허용"을 눌러 두면 편하고, "삭제"만 "한 번 허용"으로 두는 것을 권한다. 지원할 공고가 이미 있으면 링크나 내용, 자소서 문항을 지금 줘도 된다']
+    lines += version_lines()
     if name:
         lines += ['', guide(name)]
     return '\n'.join(lines)

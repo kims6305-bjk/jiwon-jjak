@@ -28,7 +28,8 @@ def manifest(version):
         'description': '내 경험만으로 자소서를 쓰고 검사하는 취업 도우미',
         'long_description': '**설치한 뒤 한 번만:** 허용 창이 뜨면 지원서짝꿍 도구는 "항상 허용"을 누르세요. "삭제"만 "한 번 허용"으로 두는 것을 권합니다.\n\n'
                             '채팅에 "자소서 쓰고 싶어"라고 말하면 시작합니다. 이력서와 결과는 이 컴퓨터의 "지원서짝꿍" 폴더에 저장합니다. '
-                            '자소서를 쓰는 데 필요한 내용은 Claude로 전송됩니다. 키는 비워 두어도 됩니다.',
+                            '자소서를 쓰는 데 필요한 내용은 Claude로 전송됩니다. 키는 비워 두어도 됩니다.\n\n'
+                            '이 화면의 버전은 설치 파일의 버전입니다. 프로그램은 앱을 켤 때 저절로 새 버전으로 바뀌고, 실행 중인 버전은 채팅에서 시작할 때 알려 줍니다.',
         'author': {'name': 'kims6305-bjk', 'url': REPO}, 'repository': {'type': 'git', 'url': REPO}, 'license': 'MIT', 'icon': 'icon.png',
         'server': {'type': 'uv', 'entry_point': 'main.py', 'mcp_config': {
             'command': 'uv', 'args': ['run', '--directory', '${__dirname}', 'main.py'],
