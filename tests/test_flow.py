@@ -162,7 +162,7 @@ def test_whole_flow(tmp_path):
             text = await call(c, 'check_draft', job_id='J1', reviews=[{'question': 1, 'scores': GOOD}, {'question': 2, 'scores': GOOD}])
             assert '86점' in text and 'export' in text
             text = await call(c, 'check_draft', job_id='J1', paragraphs=[two])  # 고치면 그 문항만 다시 채점
-            assert '문항 1' in text and text.count('채점 전') == 1
+            assert '문항 1' in text and text.count('· 채점 전') == 1
             await call(c, 'check_draft', job_id='J1', reviews=[{'question': 2, 'scores': GOOD}])
             path = Path((await call(c, 'export', job_id='J1')).splitlines()[0].removeprefix('저장함: '))
             body = '\n'.join(p.text for p in Document(path).paragraphs)

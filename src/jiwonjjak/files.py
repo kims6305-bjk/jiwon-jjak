@@ -4,6 +4,8 @@ import zipfile
 from pathlib import Path
 from xml.etree import ElementTree
 
+from .core import SUBTITLE
+
 SUPPORTED = ('.docx', '.xlsx', '.pdf', '.hwp', '.hwpx')
 MAX_BYTES = 20 * 2 ** 20
 MAX_UNPACKED = 200 * 2 ** 20
@@ -354,7 +356,14 @@ def export_docx(path, job, cards, done, score_of, size_of):
     for no, question in enumerate(job['questions'], 1):
         doc.add_heading('{}. {}'.format(no, question['prompt']), 1)
         for p in job['drafts'].get(str(no), []):
-            doc.add_paragraph(p['text'])
+            title_line = SUBTITLE.match(p['text'])
+            if title_line:
+                head = doc.add_paragraph()
+                head.add_run(title_line[0].strip()).bold = True
+                head.paragraph_format.keep_with_next = True
+            rest = p['text'][title_line.end():] if title_line else p['text']
+            if rest.strip():
+                doc.add_paragraph(rest)
     path.parent.mkdir(parents=True, exist_ok=True)
     doc.save(path)
     doc = _document()

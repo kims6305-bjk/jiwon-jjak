@@ -1025,8 +1025,8 @@ class Review(BaseModel):
 
 @tool('자소서 검사·채점')
 def check_draft(job_id: str, paragraphs: list[Paragraph] | None = None, reviews: list[Review] | None = None,
-                replace_questions: list[int] | None = None, written_by_user: bool = False, logic: list[Logic] | None = None) -> str:
-    """자소서 문단을 저장하고 글자수, 근거 없는 숫자·회사명·자격증, 다른 회사 이름, 문항 간 중복을 검사한다. 고칠 때는 지적된 문단만 다시 보낸다(문항 전체를 새로 쓰면 replace_questions에 번호). 필수 검사를 통과하면 start(step="review") 채점표로 채점해 reviews로 보낸다. 지원동기는 처음 쓸 때 logic을 함께 보낸다. 이용자가 직접 쓴 글은 written_by_user=true로 넣는다."""
+                replace_questions: list[int] | None = None, written_by_user: bool = False, logic: list[Logic] | None = None, subtitle: Literal['', '넣기', '빼기'] = '') -> str:
+    """자소서 문단을 저장하고 글자수, 근거 없는 숫자·회사명·자격증, 다른 회사 이름, 문항 간 중복을 검사한다. 고칠 때는 지적된 문단만 다시 보낸다(문항 전체를 새로 쓰면 replace_questions에 번호). 필수 검사를 통과하면 start(step="review") 채점표로 채점해 reviews로 보낸다. 지원동기는 처음 쓸 때 logic을 함께 보낸다. 이용자가 직접 쓴 글은 written_by_user=true로 넣는다. subtitle은 이용자가 소제목을 빼 달라거나 다시 넣어 달라고 했을 때만 쓴다."""
     data = core.load()
     job = get_job(data, job_id)
     count = len(job['questions'])
@@ -1062,7 +1062,19 @@ def check_draft(job_id: str, paragraphs: list[Paragraph] | None = None, reviews:
     for no in touched:
         if job['reviews'].pop(str(no), None):
             job['rounds'][str(no)] = job['rounds'].get(str(no), 0) + 1  # 채점 뒤에 고친 횟수
+    if subtitle:
+        data['no_subtitle'] = subtitle == '빼기'
+        job.pop('exported', None)
+        if subtitle == '빼기':
+            for no, rows in job['drafts'].items():
+                if job['questions'][int(no) - 1].get('kind') != '경력기술서':
+                    job['drafts'][no] = [r for r in ({**r, 'text': core.SUBTITLE.sub('', r['text']).strip()} for r in rows) if r['text']]
+        else:
+            job['polished'] = []
     errors, warnings = core.check(data, job)
+    if paragraphs and not written_by_user or subtitle == '넣기':
+        warnings += [[no, 0, '소제목이 없음 → 첫 문단 맨 윗줄에 [결산 3주를 1주로 줄인 확인 칸]처럼 결과나 행동이 보이는 소제목을 [ ] 안에 한 줄로 단다. 글자수에 들어간다']
+                     for no in (sorted(touched) if touched else range(1, count + 1)) if core.needs_subtitle(data, job, no)]
     bad = {e[0] for e in errors}
     for r in reviews or []:
         if set(r.scores) != set(core.RUBRIC) or any(not 0 <= v <= core.RUBRIC[k] for k, v in r.scores.items()):

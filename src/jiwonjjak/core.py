@@ -158,6 +158,8 @@ MOTIVE = re.compile(r'(?:지원|선택)[^.\n]{0,10}동기(?! ?부여|들)|입사
                     r'(?:지원|입사|이직)(?:한|하게 된|하는|하신|하려는|하고 싶은|를? ?희망하는)? ?' + WHY + r'|'
                     r'(?:회사|당사|기업|직무|귀사|자사|저희)[^.\n]{0,12}(?:선택|관심|이직|여야|이어야)[^.\n]{0,8}' + WHY + r'|(?<![가-힣])왜 (?!그|이 |해당|방법)[^.\n]{0,20}(?:이어야|여야|지원|입사)')
 VALUES = ('핵심가치', '비전', '인재상')
+SUBTITLE = re.compile(r'^[ \t]*\[(?!확인 필요)[^\[\]\n]{2,60}\][ \t]*(?:\n|\Z)', re.M)  # 한 줄을 다 쓰는 [소제목]
+NO_SUBTITLE = re.compile(r'소제목[^.\n]{0,12}(?:없이|금지|쓰지|달지|넣지|제외|불필요|삼가)')
 VALUE_TALK = re.compile(r'인재상|핵심 ?가치|경영 ?이념')
 SECRET = re.compile(r'영업 ?비밀|기밀|비밀 ?유지')
 INSIDE = re.compile(r'세무 ?조사|통제 ?(?:항목|활동)|거래처|고객사|납품 ?단가|(?:매출|영업이익|수주)[^.\n]{0,8}\d[\d,.]* ?(?:조|억)')
@@ -341,6 +343,14 @@ def habits(text, prompt):
     return out
 
 
+def needs_subtitle(data, job, no):
+    """소제목을 달 문항인데 없는가. 짧은 칸, 경력기술서 칸, 공고가 막은 곳, 이용자가 빼 달라고 한 경우는 뺀다."""
+    q, text = job['questions'][no - 1], '\n'.join(p['text'] for p in job['drafts'].get(str(no), []))
+    small = q['limit'] and q['limit'] < (600 if q['unit'] == 'bytes' else 300)
+    return bool(text and not small and q.get('kind') != '경력기술서' and not data.get('no_subtitle')
+                and not NO_SUBTITLE.search(job['posting'] + '\n' + q['prompt']) and not SUBTITLE.match(text))
+
+
 def flat(text):
     return re.sub(r'[\s()㈜·.\-]|주식회사', '', unicodedata.normalize('NFKC', text or '')).casefold()
 
@@ -432,7 +442,7 @@ def check(data, job):
             errors.append([no, 0, '아직 쓰지 않음'])
             continue
         if question.get('kind') != '경력기술서':  # 짧게 끊어 쓰는 칸에 자소서 버릇을 묻지 않는다
-            warnings += [[no, 0, x] for x in habits(text, question['prompt'])]
+            warnings += [[no, 0, x] for x in habits(SUBTITLE.sub('', text), question['prompt'])]  # 소제목의 숫자로 첫 문장 검사를 넘기지 않는다
         cited = {f for p in paragraphs for f in p['facts']}
         if question.get('kind') != '경력기술서':
             values = {k for k, f in facts.items() if f.get('kind') in VALUES}
