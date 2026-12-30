@@ -63,7 +63,7 @@ window.show = (html, result, theme) => {
   await f.getByLabel('상장', { exact: true }).check(); await f.getByLabel('정규직', { exact: true }).check(); await f.getByLabel(/기존 자소서/).check();
   await shot('1_경력');
   // 기간으로 계산하기: core.worked_months와 같은 값(겹친 달 한 번, 쉰 달 빼기)
-  await f.getByText('총 경력을 모르면').click(); assert(!(await f.locator('#total_years').isVisible())); // 두 번 묻지 않는다
+  await f.getByText('총 경력을 모르면').click(); await f.locator('#total_years').waitFor({ state: 'hidden', timeout: 8000 }); // 두 번 묻지 않는다
   await f.locator('#from1').fill('2020.01'); await f.locator('#to1').fill('2019.12'); await f.locator('#sum.bad', { hasText: '2020.01처럼 적어 주세요' }).waitFor();
   await f.locator('#save').click(); await has('2020.01처럼'); assert(!fs.existsSync(path.join(home, 'data.json')));  // 틀린 기간을 두고 옛 값으로 저장하지 않는다
   await f.locator('#from1').fill('2020.01.15'); await f.locator('#to1').fill('2020-12-31');
@@ -83,7 +83,7 @@ window.show = (html, result, theme) => {
 
   await open('dark'); await f.locator('#form').waitFor();   // 다시 열면 전에 고른 값이 채워진다
   assert.equal(await f.locator('#total_months').inputValue(), '8'); assert(await f.getByLabel('경기', { exact: true }).isChecked());
-  await f.getByLabel('신입', { exact: true }).check(); assert(!(await f.locator('#total_years').isVisible()));
+  await f.getByLabel('신입', { exact: true }).check(); await f.locator('#total_years').waitFor({ state: 'hidden', timeout: 8000 });
   await shot('3_신입_어두운화면');
   await page.evaluate(() => { window.refuse = true; });
   await f.locator('#save').click(); await has('저장했어');  // 앱이 메시지를 막아도 다음 할 일을 알려준다
@@ -112,6 +112,7 @@ window.show = (html, result, theme) => {
   assert.equal(await message(), '가온식품 자소서(J1)를 이 문항으로 써 주세요.');
 
   const first = '사장님과 함께 묶음 메뉴를 만들어 하루 평균 23잔을 팔았습니다.';
+  await call('company', { job_id: 'J1', values_reply: '없음' });
   await call('check_draft', { job_id: 'J1', paragraphs: [{ question: 1, n: 1, text: first, cards: ['E1'] }, { question: 1, n: 2, text: '비 오는 날 손님이 줄어 따뜻한 음료끼리 묶었습니다.', cards: ['E1'] }] });
   await show('light');
   assert.equal(await box(1).inputValue(), first + '\n비 오는 날 손님이 줄어 따뜻한 음료끼리 묶었습니다.');

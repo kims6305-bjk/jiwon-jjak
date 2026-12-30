@@ -126,12 +126,27 @@ Antigravity and OpenClaw read `~/.agents/skills` too. For Hermes, also put the f
 3. **Experience cards:** say what was yours, what got stuck, what you decided, and the result in numbers if you have them. Specific answers make better letters. Then review each card and mark it right, fix it, or leave it out. Only cards you confirm are used.
 4. **Pick an opening** from the list, or give the link or text of one you found.
    It compares the requirements with your experience and asks about the gaps one at a time.
-5. **Paste the questions.** Copy them from the application site exactly as shown, including the length limits. Each question gets its own box with a live character count, an edit field and a copy button. After research, drafting, checking and scoring, a Word file is saved in `지원서짝꿍/완성본`. You submit it yourself.
+5. **Paste the questions.** Copy them from the application site exactly as shown, including the length limits. Each question gets its own box with a live character count, an edit field and a copy button. It first looks up the company's core values, vision and ideal-candidate profile, and asks you to paste them if it can't find them. Each answer then ties one of them to something you did. After drafting, checking and scoring, a Word file is saved (see [Where files go](#where-files-go)). You submit it yourself.
 6. **Career history (when needed):** say "경력기술서 써줘". It groups confirmed experience by employer and saves a Word file. Name and contact lines are left blank for you.
 7. **Interview practice (when needed):** say "면접 준비 도와줘". It asks likely follow-up questions about your letter and flags numbers or roles in your answers that differ from it. It does not write answers for you.
 8. **Note wins as they happen:** say "오늘 결산 하루 줄였어, 경험으로 적어줘" and it is saved as a card to confirm later.
 
 Every step tells you where you are and what comes next, so you can ask about something else or close the app and pick up where you left off.
+
+Say **"사용법 알려줘"** any time to see the steps and the folder your files are saved in.
+
+## Where files go
+
+| App | Letters, career history and interview notes |
+|---|---|
+| Claude Code | **The folder you started Claude Code in** |
+| Claude Desktop, Codex, Antigravity, Hermes, OpenClaw | `지원서짝꿍/완성본` in your home folder |
+
+- To save somewhere else, name an existing folder in any app, for example "D:\jobs 폴더에 저장해줘".
+- You get the full path after each save. Existing files are never overwritten.
+- The extra `_확인표` file lists evidence and scores. Do not submit it.
+- Criteria, experience, openings and drafts stay in the `지원서짝꿍` folder, so you can continue from any folder.
+- If the folder is a Git repository, take care not to commit your letters.
 
 ## Keys (optional)
 
@@ -174,7 +189,11 @@ Terms change. Site operators who want to be removed can open an [issue](https://
 
 ## Remove
 
-Say "내 정보 전부 지워줘" to delete criteria, experience, openings and finished letters. To remove one opening, say "이 공고 지워줘". Delete the originals in `내 파일` and `키.env` yourself, then remove the extension in Claude's settings.
+Say "내 정보 전부 지워줘" to delete criteria, experience, openings, drafts and the `완성본` folder. Files saved in the folder you started Claude Code in, or in a folder you named, stay until you delete them. To remove one opening, say "이 공고 지워줘". Delete the originals in `내 파일` and `키.env` yourself, then remove the extension in Claude's settings.
+
+## Feedback
+
+When you finish, it asks once whether anything was inconvenient. You can also say "피드백 남길래" any time. It shows you the text first, then opens a pre-filled [GitHub issue](https://github.com/kims6305-bjk/jiwon-jjak/issues) page. **Nothing is sent automatically.** You press the button yourself, and you need a GitHub account. Issues are public, so contact details and saved company names are masked. The version, app name and operating system are included.
 
 ## Development
 

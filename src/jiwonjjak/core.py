@@ -157,6 +157,8 @@ WHY = r'(?:이유|계기|배경|사유)'
 MOTIVE = re.compile(r'(?:지원|선택)[^.\n]{0,10}동기(?! ?부여|들)|입사[^.\n]{0,6}동기(?! ?부여|들|와|과|간|에게|가 | ?중|끼리)|(?:^|[\n.)] ?)동기(?=를? ?(?:$|쓰|써|기술|작성|서술|및))|'
                     r'(?:지원|입사|이직)(?:한|하게 된|하는|하신|하려는|하고 싶은|를? ?희망하는)? ?' + WHY + r'|'
                     r'(?:회사|당사|기업|직무|귀사|자사|저희)[^.\n]{0,12}(?:선택|관심|이직|여야|이어야)[^.\n]{0,8}' + WHY + r'|(?<![가-힣])왜 (?!그|이 |해당|방법)[^.\n]{0,20}(?:이어야|여야|지원|입사)')
+VALUES = ('핵심가치', '비전', '인재상')
+VALUE_TALK = re.compile(r'인재상|핵심 ?가치|경영 ?이념')
 SECRET = re.compile(r'영업 ?비밀|기밀|비밀 ?유지')
 INSIDE = re.compile(r'세무 ?조사|통제 ?(?:항목|활동)|거래처|고객사|납품 ?단가|(?:매출|영업이익|수주)[^.\n]{0,8}\d[\d,.]* ?(?:조|억)')
 
@@ -432,6 +434,13 @@ def check(data, job):
         if question.get('kind') != '경력기술서':  # 짧게 끊어 쓰는 칸에 자소서 버릇을 묻지 않는다
             warnings += [[no, 0, x] for x in habits(text, question['prompt'])]
         cited = {f for p in paragraphs for f in p['facts']}
+        if question.get('kind') != '경력기술서':
+            values = {k for k, f in facts.items() if f.get('kind') in VALUES}
+            if values and not values & cited:
+                warnings.append([no, 0, '회사의 핵심가치·비전·인재상과 이어지지 않음 → 이 경험이 보여 주는 것 하나({})를 골라 내 판단이나 행동으로 잇고 그 번호를 facts에 붙인다. 맞는 것이 없으면 억지로 넣지 않고 이용자에게 알린다'.format(', '.join(sorted(values)))])
+            talk = VALUE_TALK.search(text)
+            if talk and not VALUE_TALK.search(question['prompt']):
+                warnings.append([no, 0, '"{}"이라는 말을 그대로 씀 → 회사 소개를 옮기지 말고 그 가치가 드러나는 내 행동을 쓴다'.format(talk[0])])
         for sure, x in relations(job, text, [f for k, f in facts.items() if k in cited], '\n'.join(card_text(c) for c in cards.values() if c['confirmed'])):
             (errors if sure else warnings).append([no, 0, x])  # 그룹 회사나 출자한 회사만 막고, 이름 모양만 비슷한 것은 알려만 준다
         size, limit = length(text, question['unit']), question['limit']

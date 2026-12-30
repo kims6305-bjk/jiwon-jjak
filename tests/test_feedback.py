@@ -50,6 +50,7 @@ def test_choose_then_reach_interview(tmp_path):
             await call(c, 'answers', job_id='J1', choice='뼈대만 받기', reply='뼈대만요')
             assert 'written_by_user' in await call(c, 'check_draft', ok=False, job_id='J1', paragraphs=[row])
             await call(c, 'answers', job_id='J1', choice='초안 받기', reply='초안 주세요')          # 마음을 바꿀 수 있다
+            await call(c, 'company', job_id='J1', values_reply='없음')
             text = await call(c, 'check_draft', job_id='J1', paragraphs=[row])
             assert '자소서 1/1' in text and '채점' in text
             assert '점수가 낮다' in await call(c, 'check_draft', job_id='J1', reviews=[{'question': 1, 'scores': low}])
@@ -80,6 +81,7 @@ def test_every_answer_says_where_we_are(tmp_path):
             assert '[현재 위치]' not in await call(c, 'profile', action='jot', cards=[{'title': '한마디', 'result': '하루 줄임'}])
             await call(c, 'add_job', company='나래물산', title='재무', posting='재무 담당')
             await call(c, 'answers', job_id='J1')
+            await call(c, 'company', job_id='J1', values_reply='없음')
             await call(c, 'check_draft', job_id='J1', paragraphs=[{'question': 1, 'n': 1, 'text': '대사표를 만들었습니다.', 'cards': ['E1']}])
             assert '라온유통' in (await call(c, 'start')).split('[다음]')[1].split('\n')[0]  # 마지막에 다룬 공고로 돌아온다
     asyncio.run(run())
@@ -142,6 +144,7 @@ def test_motive_needs_reason_first(tmp_path):
             await ready(c, '결산 담당', '지원하게 된 동기를 써 주세요 (300자)')
             assert 'company' in await call(c, 'check_draft', ok=False, job_id='J1', paragraphs=[{**row, 'facts': ['P']}])
             await call(c, 'add_job', job_id='J1', facts=[{'text': '매장은 50곳이다', 'url': '이용자'}])
+            await call(c, 'company', job_id='J1', values_reply='없음')
             assert 'logic' in await call(c, 'check_draft', ok=False, job_id='J1', paragraphs=[row])
             assert 'F9' in await call(c, 'check_draft', ok=False, job_id='J1', paragraphs=[row], logic=[{**why, 'facts': ['F9']}])
             await call(c, 'check_draft', ok=False, job_id='J1', paragraphs=[row], logic=[{**why, 'cards': []}])
@@ -209,6 +212,7 @@ def test_career_boxes(tmp_path):
             assert '첫 문장에' not in text                                                           # 자소서 말투로 고치라고 하지 않는다
             # 나중에 이전 직장 카드가 생기면 칸이 늘고, 이미 쓴 글은 제자리에 남는다
             await call(c, 'add_job', company='마루상사', title='회계', questions=[{'prompt': prompt}, {'prompt': '개선 경험 (300자)'}])
+            await call(c, 'company', job_id='J2', values_reply='없음')
             await call(c, 'check_draft', job_id='J2', paragraphs=[{'question': 3, 'n': 1, 'text': '대사표를 만들었습니다.', 'cards': ['E2']}])
             await call(c, 'profile', action='save', cards=[{'title': '전표 입력', 'org': '다온상회', 'period': '2018.01~2019.12', 'actions': '전표'}, {'title': '총무', 'org': '가온대학교 동아리', 'actions': '회비'}])
             items = json.loads((await call(c, 'answers', job_id='J2')).split('\n현재값: ')[1])['items']
@@ -366,7 +370,7 @@ def test_no_dead_ends(tmp_path):
             await ready(c, SELF)
             for posting in (SELF, BAN):  # 문항을 모르는데 작성 조건이 있는 공고
                 job_id = (await call(c, 'add_job', company='다온상사', title='회계 ' + posting[-5:], posting=posting, no_questions=True)).split('J')[1][0]
-                assert '완성' not in await call(c, 'start')
+                assert ' · 완성' not in await call(c, 'start')
                 if posting is SELF:
                     assert 'answers' in next_of(await call(c, 'start'))
                     await call(c, 'answers', job_id='J' + job_id, choice='초안 받기', reply='초안 주세요')
@@ -378,6 +382,7 @@ def test_no_dead_ends(tmp_path):
             # 회사 이름을 고치거나 카드를 빼면 빈 칸이 남지 않는다
             await call(c, 'add_job', company='마루상사', title='회계', questions=[{'prompt': '회사별 수행 업무 (회사별 500자)'}, {'prompt': '개선 경험 (300자)'}])
             boxes = lambda t: [(x['prompt'][:9], bool(x['text'])) for x in json.loads(t.split('\n현재값: ')[1])['items']]
+            await call(c, 'company', job_id='J4', values_reply='없음')
             await call(c, 'check_draft', job_id='J4', paragraphs=[{'question': 1, 'n': 1, 'text': '대사표로 9일에서 6일로 단축', 'cards': ['E1']}, {'question': 2, 'n': 1, 'text': '대사표를 만들었습니다.', 'cards': ['E1']}])
             await call(c, 'profile', action='save', cards=[{'id': 'E1', 'title': '결산 단축', 'org': '가온식품(주)'}])
             assert boxes(await call(c, 'answers', job_id='J4')) == [('[가온식품] 회사', True), ('개선 경험 (30', True)]
@@ -501,6 +506,7 @@ def test_paragraphs_and_added_questions(tmp_path):
         async with Client(server(tmp_path)) as c:
             await ready(c, '결산 담당')
             p = lambda n, text, q=1: {'question': q, 'n': n, 'text': text, 'cards': ['E1']}
+            await call(c, 'company', job_id='J1', values_reply='없음')
             await call(c, 'check_draft', job_id='J1', paragraphs=[p(1, '대사표를 만들었습니다.'), p(2, '양식을 맞췄습니다.'), p(3, '9일에서 6일로')])
             await call(c, 'check_draft', job_id='J1', paragraphs=[p(2, '대사표를 만들었습니다. 9일에서 6일로 줄였습니다. 양식도 맞췄습니다.')])  # 다른 문단과 겹쳐도 말없이 지우지 않는다
             assert texts(await call(c, 'answers', job_id='J1'))[0].count('\n') == 2
@@ -569,6 +575,7 @@ def test_numbers_are_asked_and_one_job_is_deleted(tmp_path):
             await call(c, 'add_job', company='나래물산', title='회계', posting='결산', questions=[{'prompt': '동기 (500자)'}])
             assert '나래물산' in await call(c, 'delete', job_ids=['J2'])
             await call(c, 'delete', ok=False, job_ids=['J2'])
+            await call(c, 'company', job_id='J1', values_reply='없음')
             await call(c, 'check_draft', job_id='J1', paragraphs=[{'question': 1, 'n': 1, 'text': '결산을 9일에서 6일로 줄였습니다.', 'cards': ['E1']}])
             saved = lambda: json.loads((tmp_path / 'data.json').read_text(encoding='utf-8'))
             assert '아직 지우지 않았다' in await call(c, 'delete', job_ids=['J1'], card_ids=['E2']) and 'J1' in saved()['jobs'] and 'E2' in saved()['cards']

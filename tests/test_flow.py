@@ -21,7 +21,7 @@ GOOD = {'문항 답변': 23, '경험 근거': 22, '직무 적합': 17, '회사 �
 
 def server(home):
     return StdioServerParameters(command=sys.executable, args=['-m', 'jiwonjjak.server'],
-                                 env={**os.environ, 'JIWONJJAK_HOME': str(home), 'JIWONJJAK_NO_OPEN': '1'})
+                                 env={**os.environ, 'CLAUDE_PROJECT_DIR': '', 'JIWONJJAK_HOME': str(home), 'JIWONJJAK_NO_OPEN': '1'})
 
 
 async def call(client, name, ok=True, **args):
@@ -106,7 +106,7 @@ def test_whole_flow(tmp_path):
     async def run():
         async with Client(server(tmp_path)) as c:
             names = {t.name for t in (await c.list_tools()).tools}
-            assert names == {'start', 'set_conditions', 'import_documents', 'profile', 'experience_cards', 'search_jobs', 'job_cards', 'add_job', 'match_job', 'company', 'check_draft', 'answers', 'career_doc', 'interview_prep', 'interview_cards', 'export', 'delete'}
+            assert names == {'start', 'set_conditions', 'import_documents', 'profile', 'experience_cards', 'search_jobs', 'job_cards', 'add_job', 'match_job', 'company', 'check_draft', 'answers', 'career_doc', 'interview_prep', 'interview_cards', 'export', 'delete', 'feedback'}
             hints = {t.name: t.annotations for t in (await c.list_tools()).tools}
             assert [n for n, h in hints.items() if h.destructive_hint] == ['delete']  # 나머지는 항상 허용해도 지워지지 않는다
             assert '항상 허용' in await call(c, 'start')
@@ -149,6 +149,7 @@ def test_whole_flow(tmp_path):
             one = {'question': 1, 'n': 1, 'text': '팔로워를 1,200명으로 늘린 기획을 식탁 이야기로 이어 가고 싶어 지원했습니다.', 'cards': ['E1'], 'facts': ['F1']}
             why = {'question': 1, 'fact': '비전은 매일의 식탁을 가볍게', 'work': '식탁 이야기를 콘텐츠로 만든다', 'mine': '팔로워를 늘린 기획', 'plan': '식탁 이야기 연재', 'attack': '동아리 규모와 다르지 않나', 'facts': ['F1'], 'cards': ['E2']}
             two = {'question': 2, 'n': 1, 'text': '축제 부스에서 조원 4명의 일을 표로 나눴습니다.', 'cards': ['E2']}
+            await call(c, 'company', job_id='J1', values_reply='없음')
             text = await call(c, 'check_draft', job_id='J1', paragraphs=[two])
             assert '확인하지 않은 카드 E2' in text
             await call(c, 'profile', action='confirm', ids=['E1', 'E2'], user_reply='둘 다 맞아요')

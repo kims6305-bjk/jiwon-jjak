@@ -3,11 +3,14 @@ import functools
 import hashlib
 import json
 import os
+import platform
 import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
+import urllib.parse
 import urllib.request
 from importlib import metadata
 from pathlib import Path
@@ -149,6 +152,8 @@ def next_step(data, job_id=''):
         empty = [str(n) for n in range(1, len(job['questions']) + 1) if not job['drafts'].get(str(n))]
         if empty and not researched(job) and name != NO_COMPANY:  # 다 쓴 뒤에는 뒤로 돌려보내지 않는다
             return 'company{}로 {} 회사 자료를 모은다'.format(called, name), 'company'
+        if kind == '초안' and any(job['questions'][int(n) - 1].get('kind') != '경력기술서' for n in empty) and missing_values(job):
+            return ask_values(job_id, job), 'company'
         if empty:
             return '{} {}번 문항을 {}'.format(name, empty[0], '쓰고 check_draft로 저장·검사한다' if kind == '초안' else '이용자가 쓰게 뼈대와 질문을 준다. 받은 글은 check_draft(written_by_user=true)로 저장한다'), 'write'
         low = [str(n) for n in range(1, len(job['questions']) + 1) if (core.total(job, n) or core.PASS_SCORE) < core.PASS_SCORE]
@@ -159,7 +164,36 @@ def next_step(data, job_id=''):
         return 'answers{}로 완성본을 보여주고 export{}로 저장한다. 그다음 면접 준비'.format(called, called), None
     if not job.get('interview'):
         return '{} 면접 준비를 할지 묻고, 원하면 interview_prep{}로 간다'.format(name, called), 'interview'
-    return '면접 답을 interview_cards{}로 봐 주거나 새 공고로 이어 간다'.format(called), None
+    return '면접 답을 interview_cards{}로 봐 주거나 새 공고로 이어 간다'.format(called) + ask_feedback(data, '. 이용자가 여기서 마친다고 하면 '), None
+
+
+def missing_values(job):
+    """아직 못 채운 핵심가치·비전·인재상. 원문에서 확인했거나 이용자가 준 것만 채운 것으로 본다."""
+    if job['company'] == NO_COMPANY or job.get('values_reply'):
+        return []
+    have = {f.get('kind') for f in job['facts'].values() if f.get('checked') in ('확인', '이용자')}
+    return [v for v in core.VALUES if v not in have]
+
+
+def ask_values(job_id, job):
+    need = missing_values(job)
+    seen = [f for f in job['facts'].values() if f.get('kind') in need]  # 찾았지만 프로그램이 원문을 못 연 것
+    none = [v for v in need if v not in {f['kind'] for f in seen}]
+    out = '자소서를 쓰기 전에 {}의 {}부터 채운다. '.format(job['company'], '·'.join(need))
+    if none:
+        out += ('회사 공식 홈페이지와 채용 사이트에서 찾아 company(job_id="{1}", facts=[kind, text, url, quote])로 넣는다. 이름이 달라도 기업이념·경영이념·미션·행동 원칙이면 핵심가치로 넣는다. '
+                '이미 찾아봤는데 없으면 이용자에게 부탁하고 기다린다: "{0}의 {2} 내용을 제가 찾지 못했어요. 회사 홈페이지의 회사 소개나 인재 채용 메뉴에서 찾아 그대로 붙여넣어 주세요. '
+                '화면 캡처도 괜찮아요. 찾아봐도 없으면 \'없음\'이라고 해 주세요." 받은 내용은 url="이용자"로 넣는다. ').format(job['company'], job_id, '·'.join(none))
+    if seen:
+        out += ('프로그램이 원문을 확인하지 못한 것은 다시 붙여넣어 달라고 하지 말고, 이용자에게 글과 링크를 보여주고 맞는지만 묻는다: {}. '
+                '맞다고 하면 같은 text와 kind를 url="이용자"로 다시 넣는다. ').format(' / '.join('{} "{}" {}'.format(f['kind'], f['text'][:120], f['url']) for f in seen))
+    return out + '이용자가 없다거나 건너뛰자고 하면 그 답을 company(job_id="{}", values_reply=...)에 넣는다. 지어내거나 짐작해서 채우지 않는다'.format(job_id)
+
+
+def ask_feedback(data, when=''):
+    """끝까지 온 이용자에게 한 번만 묻는다."""
+    return '' if data.get('feedback') else when + ('한 번만 묻는다: "여기까지 써 보시니 어떠셨어요? 불편했던 점이나 피드백으로 남기실 게 있나요?" '
+                                                   '있다고 하면 feedback(text=...), 없다고 하면 feedback(declined=true)')
 
 
 def researched(job):
@@ -191,6 +225,33 @@ def latest_version():
         return ''
 
 
+def writable(path):
+    try:
+        with tempfile.TemporaryFile(dir=path):
+            return True
+    except OSError:
+        return False
+
+
+def out_dir(folder=''):
+    """완성한 파일을 둘 폴더. 이용자가 말한 폴더 → Claude Code를 켠 폴더 → 완성본."""
+    if folder.strip():
+        path = Path(folder.strip()).expanduser()
+        if not path.is_absolute() or not path.is_dir() or not writable(path):
+            raise ValueError('저장할 수 없는 폴더다: {}. 이미 있는 폴더의 전체 경로를 넣는다'.format(folder))
+        return path
+    # 현재 폴더(cwd)는 쓰지 않는다. Claude Desktop은 프로그램 폴더에서 켜서 이용자가 못 찾는다
+    opened = os.environ.get('CLAUDE_PROJECT_DIR', '')
+    return Path(opened) if opened and writable(opened) else core.home() / '완성본'
+
+
+def saved(path):
+    """저장 직후 안내. 첫 줄은 항상 전체 경로다."""
+    git = any((p / '.git').exists() for p in path.parents)
+    return '저장함: {}\n이용자에게 이 전체 경로를 줄이지 않고 알린다.{}'.format(
+        path, ' 깃으로 관리하는 폴더이니 자소서가 커밋되지 않게 주의하라고 한 문장으로 알린다.' if git else '')
+
+
 def version_lines():
     now, latest = metadata.version('jiwon-jjak'), latest_version()
     lines = ['[버전] 지금 실행 중인 버전은 {}. 이번 대화의 첫 답 맨 끝에 "지원서짝꿍 {}"라고 한 줄로 적는다. 앱 설정 화면의 버전은 처음 받은 설치 파일의 것이라 다를 수 있다'.format(now, now)]
@@ -219,8 +280,10 @@ def installer_lines(now, box=None):
 
 
 @tool('시작·이어하기', read=True, where=False)
-def start(step: Literal['', 'experience', 'jobs', 'match', 'company', 'write', 'review', 'career', 'interview'] = '') -> str:
-    """자소서·경력기술서 작성, 면접 준비, 이직·취업 준비, 채용공고 비교를 시작하거나 이어서 할 때, 이용자가 공고 링크나 자소서 문항을 줬을 때 가장 먼저 부른다. 저장된 상태와 다음 할 일, 그 단계 안내를 준다. step을 주면 그 단계 안내만 다시 준다."""
+def start(step: Literal['', 'experience', 'jobs', 'match', 'company', 'write', 'review', 'career', 'interview', 'help'] = '') -> str:
+    """자소서·경력기술서 작성, 면접 준비, 이직·취업 준비, 채용공고 비교를 시작하거나 이어서 할 때, 이용자가 공고 링크나 자소서 문항을 줬을 때 가장 먼저 부른다. 저장된 상태와 다음 할 일, 그 단계 안내를 준다. step을 주면 그 단계 안내만 다시 준다. 이용자가 사용법이나 파일이 저장되는 곳을 물으면 step="help"."""
+    if step == 'help':
+        return guide('help').replace('{폴더}', str(out_dir())).replace('{보관}', str(core.home()))
     if step:
         return guide(step)
     data = core.load()
@@ -234,6 +297,7 @@ def start(step: Literal['', 'experience', 'jobs', 'match', 'company', 'write', '
               '이용자가 오늘 한 일이나 성과를 적어 두려는 것이면 조건을 묻지 말고 profile(action="jot")만 부른다']
     if not data['conditions']:  # 처음 쓰는 사람에게 한 번만
         lines += ['[처음 안내] 이용자에게 한 문장으로 알린다: 허용 창이 뜨면 지원서짝꿍 도구는 "항상 허용"을 눌러 두면 편하고, "삭제"만 "한 번 허용"으로 두는 것을 권한다. 지원할 공고가 이미 있으면 링크나 내용, 자소서 문항을 지금 줘도 된다']
+    lines += ['[저장 위치] 이번 대화의 첫 답에 한 줄로 그대로 알린다: "완성한 파일은 여기에 저장돼요: {} 쓰는 법이 궁금하면 \'사용법 알려줘\'라고 하세요."'.format(out_dir())]
     lines += version_lines()
     if name:
         lines += ['', guide(name)]
@@ -542,11 +606,11 @@ def delete(card_ids: list[str] | None = None, job_ids: list[str] | None = None, 
         core.save(data)
         return '삭제함: ' + ', '.join((card_ids or []) + ['{} {}'.format(j['company'], j['title']) for j in picked.values()])
     if not user_reply.strip():
-        return ('조건, 경험 카드, 공고, 초안, 저장한 자소서를 모두 지운다. "내 파일" 폴더의 원본은 남긴다. '
+        return ('조건, 경험 카드, 공고, 초안, "완성본" 폴더의 파일을 모두 지운다. "내 파일" 폴더의 원본과 다른 폴더에 저장한 파일은 남는다고 알린다. '
                 '이용자에게 확인받고 그 답을 user_reply에 넣어 다시 부른다.')
     (core.home() / 'data.json').unlink(missing_ok=True)
     shutil.rmtree(core.home() / '완성본', ignore_errors=True)
-    return '모두 삭제했다. "내 파일" 폴더의 원본은 이용자가 직접 지운다: {}'.format(core.inbox())
+    return '모두 삭제했다. "내 파일" 폴더의 원본과, Claude Code를 켠 폴더처럼 다른 곳에 저장한 워드 파일은 이용자가 직접 지운다: {}'.format(core.inbox())
 
 
 # ---------- 공고 ----------
@@ -562,6 +626,7 @@ class Fact(BaseModel):
     url: str = Field(default='', description='직접 열어 본 출처. 이용자가 준 내용이면 "이용자"')
     quote: str = Field(default='', max_length=300, description='그 페이지에 있는 문장을 그대로. 프로그램이 원문과 대조한다')
     date: str = ''
+    kind: Literal['', '핵심가치', '비전', '인재상'] = Field(default='', description='회사의 핵심가치(기업이념·경영이념·미션 포함), 비전, 인재상이면 고른다. 하나에 한 가지씩')
 
 
 @tool('공고·문항 저장', web=True)
@@ -677,11 +742,15 @@ def add_facts(job, facts):
         if fact['checked'] in ('못 찾음', '인용이 너무 짧음'):
             out.append('저장 안 함({}): {}'.format(fact['checked'], fact['text'][:40]))
             continue
-        if any(f['text'] == fact['text'] for f in job['facts'].values()):
+        same = next((f for f in job['facts'].values() if f['text'] == fact['text']), None)
+        if same:
+            if fact.get('kind'):  # 이용자가 맞다고 다시 준 핵심가치·비전·인재상
+                same.update(kind=fact['kind'], checked=same['checked'] if same['checked'] == '확인' else fact['checked'])
+                out.append('{} [{}] {}'.format(same['kind'], same['checked'], same['text'][:200]))
             continue
         number = 'F' + str(max([int(k[1:]) for k in job['facts']] or [0]) + 1)
         job['facts'][number] = fact
-        out.append('{} [{}] {}'.format(number, fact['checked'], fact['text'][:200]))
+        out.append('{} [{}] {}{}'.format(number, fact['checked'], fact['kind'] + ': ' if fact.get('kind') else '', fact['text'][:200]))
     return out
 
 
@@ -701,7 +770,7 @@ def describe_job(data, job_id, job):
         out.append('회사별로 쓰는 칸이다. 지금 칸이 있는 회사: {}. 다른 직장이 있는지 묻고, 있으면 경험 카드를 만든다. 칸은 저절로 늘어난다'.format(', '.join(orgs) or '없음'))
     out.append('[다음] ' + (AFTER_POSTING * bool(job['posting'] and not job.get('no_questions')) + (next_step(data, job_id)[0] if job.get('no_questions') else ASK_QUESTIONS) if not job['questions'] else SHOW_FORM.format(job_id) +
                           (                          '회사명과 공고를 이용자에게 묻고 add_job(job_id="{}", company=..., title=..., posting=...)으로 채운다. 기다리는 동안 회사를 묻지 않는 경험 문항은 start(step="write") 안내대로 먼저 써도 된다'.format(job_id) if job['company'] == NO_COMPANY else
-                          '회사 사실이 없으면 company로 조사하고, start(step="write") 안내대로 쓴다')))
+                          'company로 회사를 조사해 핵심가치·비전·인재상부터 채우고, start(step="write") 안내대로 쓴다')))
     return out
 
 
@@ -895,14 +964,16 @@ def match_job(job_id: str, items: Annotated[list[Requirement], Field(max_length=
 
 
 @tool('회사 조사', web=True)
-def company(job_id: str, facts: list[Fact] | None = None, corp_code: str = '') -> str:
-    """고른 공고의 회사 자료를 모은다. 처음에는 job_id만 넣어 대기업·상장 여부, 실적, 최근 공시를 공식 자료에서 받는다. 그다음 인재상·비전·최근 이슈를 웹에서 직접 찾아 facts에 주소와 원문 문장(quote)을 함께 넣으면 원문과 대조해 저장한다."""
+def company(job_id: str, facts: list[Fact] | None = None, corp_code: str = '', values_reply: str = '') -> str:
+    """고른 공고의 회사 자료를 모은다. 처음에는 job_id만 넣어 대기업·상장 여부, 실적, 최근 공시를 공식 자료에서 받는다. 그다음 핵심가치·비전·인재상(kind)과 최근 이슈를 웹에서 직접 찾아 facts에 주소와 원문 문장(quote)을 함께 넣으면 원문과 대조해 저장한다. 못 찾은 핵심가치·비전·인재상은 이용자에게 찾아 달라고 하고, 이용자가 없다거나 건너뛰자고 답했을 때만 그 답을 values_reply에 넣는다."""
     data = core.load()
     job = get_job(data, job_id)
-    if facts:
-        out = add_facts(job, [f.model_dump() for f in facts])
+    if facts or values_reply.strip():
+        out = add_facts(job, [f.model_dump() for f in facts or []])
+        if values_reply.strip():
+            job['values_reply'] = files.mask(values_reply.strip(), typed=True)[0][:200]
         core.save(data)
-        return '\n'.join(out + ['[다음] 사실이 3개 이상이면 자소서를 쓴다. 저장되지 않은 것은 원문 문장을 그대로 다시 넣는다'])
+        return '\n'.join(out + ['[다음] ' + (ask_values(job_id, job) if missing_values(job) else '사실이 3개 이상이면 자소서를 쓴다') + '. 저장되지 않은 것은 원문 문장을 그대로 다시 넣는다'])
     if job['company'] == NO_COMPANY:
         raise ValueError('회사명이 없다. 이용자에게 묻고 add_job(job_id, company=...)으로 먼저 채운다')
     name = jobs.company_key(job['company']) + corp_code
@@ -919,10 +990,11 @@ def company(job_id: str, facts: list[Fact] | None = None, corp_code: str = '') -
             return '이름이 같은 회사가 여럿이다. 이용자에게 확인하고 corp_code로 다시 부른다.\n' + '\n'.join('{} {} {}'.format(*c) for c in choices)
         if not broken:
             data['companies'][name] = {'at': core.today(), 'lines': lines, 'facts': found, 'stakes': stakes}
-    saved = add_facts(job, [dict(f) for f in found])
+    known = [dict(f) for j in data['jobs'].values() if j is not job and jobs.company_key(j['company']) == jobs.company_key(job['company']) for f in j['facts'].values() if f.get('kind')]
+    saved = add_facts(job, [dict(f) for f in found] + known)  # 같은 회사의 다른 공고에 적어 준 것은 다시 묻지 않는다
     job.update(stakes=stakes, group=jobs.group_of(job['company']), researched=core.today())
     core.save(data)
-    return '\n'.join([NOTE.strip(), job['company']] + lines + saved + ['[다음] 인재상·비전과 최근 1년 이슈를 회사 홈페이지와 기사에서 찾아 facts로 넣는다', '', guide('company')])
+    return '\n'.join([NOTE.strip(), job['company']] + lines + saved + ['[다음] ' + (ask_values(job_id, job) + '. ' if missing_values(job) else '') + '최근 1년 이슈도 회사 발표와 기사에서 찾아 facts로 넣는다', '', guide('company')])
 
 
 # ---------- 작성·검사·채점 ----------
@@ -967,6 +1039,9 @@ def check_draft(job_id: str, paragraphs: list[Paragraph] | None = None, reviews:
     if paragraphs and not written_by_user:
         if kind != '초안':
             raise ValueError(CHOOSE.format(rule, job_id) if kind == '고르기' else OUTLINE.format(rule))
+        new = [n for n in {p.question for p in paragraphs} if not job['drafts'].get(str(n)) and job['questions'][n - 1].get('kind') != '경력기술서']
+        if new and missing_values(job):  # 쓰던 글을 고치는 것은 막지 않는다
+            raise ValueError(ask_values(job_id, job))
         check_logic(data, job_id, job, logic or [], {p.question for p in paragraphs})
     touched = {p.question for p in paragraphs or []}
     if touched or replace_questions:
@@ -1014,7 +1089,7 @@ def check_draft(job_id: str, paragraphs: list[Paragraph] | None = None, reviews:
     if errors:
         todo = '지적된 문단만 고쳐 보낸다. 카드에 없는 내용은 지우거나 이용자에게 물어 카드를 고친다'
     elif polish:
-        todo = '문항 {}의 "→" 문장을 채점 전에 한 번만 고친다. 다른 말로 바꿔치기하지 말고 지우거나, 순서를 바꾸거나, 카드에 있는 장면으로 채운다. 고칠 재료가 없으면 이용자에게 묻는다'.format(', '.join(map(str, polish)))
+        todo = '문항 {}의 "→" 항목을 채점 전에 한 번만, 적힌 대로 고친다. 버릇은 다른 말로 바꿔치기하지 말고 지우거나, 순서를 바꾸거나, 카드에 있는 장면으로 채운다. 고칠 재료가 없으면 이용자에게 묻는다'.format(', '.join(map(str, polish)))
     elif any(core.total(job, n) is None for n in range(1, count + 1)):
         todo = 'start(step="review") 채점표로 채점해 reviews로 보낸다'
     elif [n for n in low if job['rounds'].get(str(n), 0) < core.MAX_ROUNDS]:
@@ -1257,9 +1332,9 @@ def interview_cards(ctx: Context, job_id: str, question: int = 0, answer: str = 
 
 
 @tool('워드로 저장')
-def export(job_id: str = '', allow_unfinished: bool = False, what: Literal['자소서', '경력기술서', '면접 준비'] = '자소서') -> str:
-    """자소서, 경력기술서, 면접 준비를 워드 파일로 저장한다. 검사와 채점을 통과하지 못했으면 이용자가 그래도 저장하겠다고 할 때만 allow_unfinished를 true로 한다. 경력기술서는 특정 공고에 맞춰 쓴 것일 때만 job_id를 넣는다."""
-    data = core.load()
+def export(job_id: str = '', allow_unfinished: bool = False, what: Literal['자소서', '경력기술서', '면접 준비'] = '자소서', folder: str = '') -> str:
+    """자소서, 경력기술서, 면접 준비를 워드 파일로 저장한다. 검사와 채점을 통과하지 못했으면 이용자가 그래도 저장하겠다고 할 때만 allow_unfinished를 true로 한다. 경력기술서는 특정 공고에 맞춰 쓴 것일 때만 job_id를 넣는다. folder는 이용자가 저장할 폴더를 말했을 때만 전체 경로로 넣는다. 비우면 정해진 곳에 저장한다."""
+    data, out = core.load(), out_dir(folder)
     if what == '경력기술서':
         doc = data['career'].get(job_id or '공통')
         if not doc or not doc['sections']:
@@ -1268,44 +1343,91 @@ def export(job_id: str = '', allow_unfinished: bool = False, what: Literal['자�
         if bad and not allow_unfinished:
             raise ValueError('아직 검사를 통과하지 못했다: ' + ' / '.join('{}: {}'.format(*e) for e in bad[:5]))
         cond = data['conditions'] or {}
-        path = files.fresh(core.home() / '완성본' / '경력기술서{}{}.docx'.format('_' + safe(data['jobs'][job_id]['company']) if job_id in data['jobs'] else '', '_미완성' if bad else ''))
+        path = files.fresh(out / '경력기술서{}{}.docx'.format('_' + safe(data['jobs'][job_id]['company']) if job_id in data['jobs'] else '', '_미완성' if bad else ''))
         told, counted = cond.get('total_months') or 0, core.worked_months(doc['sections'])
         clash = told and counted is not None and abs(told - counted) > 2  # 어긋난 총 경력은 적지 않는다
         headline = ' · '.join(([cond['role']] if cond.get('role') else []) + (['총 경력 ' + months(told)] if told and not clash else []))
         files.export_career(path, doc, headline, sorted(doc['sections'], key=lambda s: core.latest(s['period']), reverse=True))
         note = '맨 위에 "{}"라고 적었다.'.format(headline) if headline else ''
         note += ' 총 경력은 적지 않았다. 조건에는 {}인데 회사별 기간을 더하면 {}이다. 어느 쪽이 맞는지 이용자에게 묻는다.'.format(months(told), months(counted)) if clash else ''
-        return '저장함: {}\n{}\n맨 위의 "이름"과 "연락처 · 이메일"은 자리만 있다. 이용자가 워드에서 자기 것으로 바꿔 적고, 기간과 숫자를 한 번 더 확인하라고 알린다.'.format(path, note)
+        return '{}\n{}\n맨 위의 "이름"과 "연락처 · 이메일"은 자리만 있다. 이용자가 워드에서 자기 것으로 바꿔 적고, 기간과 숫자를 한 번 더 확인하라고 알린다.'.format(saved(path), note) + ask_feedback(data, '\n이용자가 여기서 마친다고 하면 ')
     job = get_job(data, job_id)
     if what == '면접 준비':
         if not job.get('interview'):
             raise ValueError('면접 질문이 없다. interview_prep로 먼저 만든다')
-        path = files.fresh(core.home() / '완성본' / '{}_{}_면접준비.docx'.format(job_id, safe(job['company'])))
+        path = files.fresh(out / '{}_{}_면접준비.docx'.format(job_id, safe(job['company'])))
         files.export_interview(path, job)
-        return '저장함: {}'.format(path)
+        return saved(path) + ask_feedback(data, '\n[다음] ')
     if not job['drafts']:
         raise ValueError('쓴 내용이 없다')
     done = core.finished(data, job)
     if not done and not allow_unfinished:
         raise ValueError('아직 검사나 채점을 통과하지 못했다. check_draft로 확인한다')
-    path = files.fresh(core.home() / '완성본' / '{}_{}{}.docx'.format(job_id, safe('{}_{}'.format(job['company'], job['title'])), '' if done else '_미완성'))
+    path = files.fresh(out / '{}_{}{}.docx'.format(job_id, safe('{}_{}'.format(job['company'], job['title'])), '' if done else '_미완성'))
 
     def size(no):
         return core.length('\n'.join(p['text'] for p in job['drafts'].get(str(no), [])), job['questions'][no - 1]['unit'])
     note = files.export_docx(path, job, data['cards'], done, lambda n: core.total(job, n), size)
     job['exported'] = core.today()
     core.save(data)
-    return '저장함: {}\n확인표(제출하지 않음): {}\n제출은 이용자가 직접 한다. 숫자와 회사 사실을 한 번 더 확인하라고 알린다.\n[다음] 이용자에게 면접 준비도 할지 한 번만 묻는다. 원하면 interview_prep로 간다.'.format(path, note)
+    return '{}\n확인표(제출하지 않음): {}\n제출은 이용자가 직접 한다. 숫자와 회사 사실을 한 번 더 확인하라고 알린다.\n[다음] 이용자에게 면접 준비도 할지 한 번만 묻는다. 원하면 interview_prep로 간다.'.format(saved(path), note) + ask_feedback(data, ' 안 하겠다고 하면 ')
 
 
 def safe(name):
     return re.sub(r'[\\/:*?"<>|\x00-\x1f]', '_', name)[:60].strip(' .')
 
 
+# ---------- 피드백 ----------
+ISSUES = 'https://github.com/kims6305-bjk/jiwon-jjak/issues/new'
+
+
+@tool('피드백 남기기', web=True, where=False)
+def feedback(ctx: Context, text: Annotated[str, Field(max_length=500)] = '', user_reply: str = '', declined: bool = False) -> str:
+    """지원서짝꿍을 쓰면서 불편했던 점이나 바라는 점을 GitHub 이슈로 남기게 돕는다. 이용자가 피드백을 말했거나 끝까지 쓴 뒤 물었을 때 부른다. text에는 이용자가 말한 내용만 500자 안으로 정리한다. 자소서 글, 경험, 회사 이름은 넣지 않는다. 먼저 user_reply 없이 불러 올릴 글을 보여주고, 이용자가 좋다고 하면 그 답을 user_reply에 넣어 다시 부른다. 남길 것이 없다고 하면 declined=true."""
+    data = core.load()
+    if declined:
+        data['feedback'] = core.today()
+        core.save(data)
+        return '알겠다고 짧게 답한다. 피드백은 다시 묻지 않는다.'
+    if not text.strip():
+        raise ValueError('이용자가 말한 피드백을 text에 넣는다')
+    clean = files.mask(text.strip())[0]  # 모두에게 보이는 글이라 주소까지 가린다
+    names = {j['company'] for j in data['jobs'].values()} | {c.get('org') or '' for c in data['cards'].values()}
+    for name in sorted(names - {NO_COMPANY}, key=len, reverse=True):
+        clean = clean.replace(name, '[회사]') if len(name) > 1 else clean
+    who = ctx.request_context.session.client_params
+    body = '{}\n\n---\n버전 {} · {} · {}'.format(clean, metadata.version('jiwon-jjak'), '{} {}'.format(who.client_info.name, who.client_info.version) if who else '앱 모름', platform.system())
+    if not user_reply.strip():
+        return ('아직 남기지 않았다. 아래 글을 그대로 보여주고 묻는다: "이 내용을 깃허브 이슈로 남길까요? 누구나 볼 수 있는 공개 글이고, 깃허브 계정이 필요해요." '
+                '좋다고 하면 그 답을 user_reply에 넣어 다시 부른다.\n\n' + body)
+    url = ISSUES + '?' + urllib.parse.urlencode({'title': '[피드백] ' + clean.splitlines()[0][:40], 'body': body}, quote_via=urllib.parse.quote)
+    open_link(url)
+    data['feedback'] = core.today()
+    core.save(data)
+    return ('내용을 채운 GitHub 새 이슈 화면을 브라우저로 열었다. 등록 단추는 이용자가 직접 눌러야 하니 등록됐다고 말하지 않는다. 화면이 안 열렸을 때 누를 링크도 준다: [깃허브에 피드백 남기기]({})\n'
+            '깃허브 계정이 없다고 하면 아래 글을 복사해 이 도구를 알려 준 사람에게 보내 달라고 한다.\n\n{}').format(url, body)
+
+
+def open_link(url):
+    if sys.platform != 'win32':
+        return open_folder(url)
+    if not os.environ.get('JIWONJJAK_NO_OPEN'):
+        try:
+            os.startfile(url)  # explorer는 물음표가 든 주소를 잘못 연다
+        except OSError:
+            pass
+
+
 @mcp.prompt(name='jiwonjjak', title='지원서짝꿍 시작')
 def begin() -> str:
     """조건 입력부터 자소서 완성까지 시작하거나 이어서 한다."""
     return '지원서짝꿍의 start를 불러 자소서 준비를 시작해 줘.'
+
+
+@mcp.prompt(name='help', title='지원서짝꿍 사용법')
+def usage() -> str:
+    """쓰는 순서, 할 수 있는 말, 파일이 저장되는 곳을 보여준다."""
+    return '지원서짝꿍의 start(step="help")를 불러 사용법과 파일이 저장되는 곳을 보여 줘.'
 
 
 def main():
