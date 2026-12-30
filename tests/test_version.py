@@ -1,5 +1,6 @@
 """시작할 때 버전과 업데이트를 알리는 부분."""
 import io
+import json
 
 import pytest
 
@@ -32,3 +33,21 @@ def test_no_internet_or_odd_answer(monkeypatch):
     for body in (b'<html>', b'[]', b'{}'):
         monkeypatch.setattr(server.urllib.request, 'urlopen', lambda *a, body=body, **k: io.BytesIO(body))
         assert server.latest_version() == ''
+
+
+def test_old_installer_is_told_once_per_version(tmp_path):
+    def put(**info):
+        (tmp_path / 'manifest.json').write_text(json.dumps(info), encoding='utf-8')
+    assert server.installer_lines('0.9.5', tmp_path) == []  # Codex처럼 설치 파일이 없는 앱
+    put(name='other', version='0.1')
+    assert server.installer_lines('0.9.5', tmp_path) == []
+    put(name='jiwon-jjak', version='0.9.5')
+    assert server.installer_lines('0.9.5', tmp_path) == []
+    put(name='jiwon-jjak', version='0.5.2')
+    out = server.installer_lines('0.9.5', tmp_path)
+    assert '0.5.2' in out[0] and server.INSTALLER in out[0]
+    assert server.installer_lines('0.9.5', tmp_path) == []
+    assert server.installer_lines('0.9.6', tmp_path)
+    for odd in ('[]', '{', '{"name": "jiwon-jjak", "version": 5}'):
+        (tmp_path / 'manifest.json').write_text(odd, encoding='utf-8')
+        assert server.installer_lines('0.9.7', tmp_path) == []

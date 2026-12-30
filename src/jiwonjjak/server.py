@@ -172,6 +172,9 @@ def unread(data):
     return '아직 끝까지 안 읽은 파일이 있다(이용자가 그만 읽자고 하면 넘어간다). 이어 읽고, 다닌 회사마다 경험 카드를 한 장 이상 만든다: ' + ', '.join(left[:3]) if left else ''
 
 
+INSTALLER = 'https://github.com/kims6305-bjk/jiwon-jjak/releases/latest/download/jiwon-jjak.mcpb'
+
+
 def newer(latest, now):
     """둘 다 1.2.3 모양이고 latest가 더 높을 때만 참. 모르면 알리지 않는다."""
     if not all(re.fullmatch(r'\d+(\.\d+)*', v) for v in (latest, now)):
@@ -193,7 +196,26 @@ def version_lines():
     lines = ['[버전] 지금 실행 중인 버전은 {}. 이번 대화의 첫 답 맨 끝에 "지원서짝꿍 {}"라고 한 줄로 적는다. 앱 설정 화면의 버전은 처음 받은 설치 파일의 것이라 다를 수 있다'.format(now, now)]
     if newer(latest, now):
         lines += ['[업데이트] 이용자에게 이번 대화에서 한 번 그대로 알리고 하던 일은 계속한다: "새 버전({})이 나왔어요. 앱을 창만 닫지 말고 완전히 종료했다가 다시 켜면 저절로 업데이트돼요. 저장한 내용은 그대로 남아요."'.format(latest)]
+    else:
+        lines += installer_lines(now)
     return lines
+
+
+def installer_lines(now, box=None):
+    """Claude Desktop의 설정 화면은 처음 받은 설치 파일의 버전을 보여 준다. 그 파일이 오래됐으면 실행 버전마다 한 번만 알린다."""
+    box = box or Path.cwd()  # 설치 파일의 시작점(packaging/main.py)은 자기 폴더에서 이 서버를 켠다
+    try:
+        info = json.loads((box / 'manifest.json').read_text(encoding='utf-8'))
+        if info['name'] != 'jiwon-jjak' or not newer(now, info['version']):
+            return []
+        told = box / 'told.txt'
+        if told.exists() and told.read_text(encoding='utf-8') == now:
+            return []
+        told.write_text(now, encoding='utf-8')
+    except (OSError, ValueError, KeyError, TypeError):
+        return []
+    return ['[설치 파일] 이용자에게 이번 대화에서 한 번 그대로 알리고 하던 일은 계속한다: "지금 실제로는 {} 버전으로 실행 중이라 그대로 쓰셔도 돼요. 다만 앱 설정 화면에는 처음 받은 설치 파일의 버전({})이 보여요. '
+            '화면까지 맞추려면 새 설치 파일을 받아 다시 설치해 주세요. 저장한 내용은 그대로 남아요. {}"'.format(now, info['version'], INSTALLER)]
 
 
 @tool('시작·이어하기', read=True, where=False)

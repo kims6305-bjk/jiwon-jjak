@@ -69,7 +69,7 @@ A card appears in the chat at each step: criteria, experience, openings, answers
 
 You don't need to install Python. Claude warns that the developer is unverified, as it does for any extension outside its directory. Read the code first if you are unsure.
 
-**Updates are automatic.** Each start checks for a new version. If you are offline or a download breaks, it starts the last version that worked. The first start needs internet. The version on the settings screen is that of the installer you first downloaded, so it does not change. The chat tells you the running version when you start, and asks you to restart the app if a newer one came out while it was open.
+**Updates are automatic.** Each start checks for a new version. If you are offline or a download breaks, it starts the last version that worked. The first start needs internet. The version on the settings screen is that of the installer you first downloaded, so it does not change. The chat tells you the running version when you start, and asks you to restart the app if a newer one came out while it was open. If your installer is old, it also gives you the link to the new one, once per version. Reinstalling only updates the number on that screen; the program itself is already current.
 
 **Windows 11:** Smart App Control blocks it. PCs with that feature on are not supported yet; please don't turn it off just for this.
 
